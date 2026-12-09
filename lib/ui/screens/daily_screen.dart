@@ -3,56 +3,100 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app.dart';
 import '../../config/asset_paths.dart';
+import '../../config/game_config.dart';
 import '../../core/analytics/analytics_service.dart';
+import '../../core/rewards/reward_rules.dart';
 import '../../core/storage/save_service.dart';
 import '../../game/levels/daily_challenge.dart';
 import '../widgets/asset_icon.dart';
+import '../widgets/coin_widgets.dart';
 import '../widgets/game_ui.dart';
 
-/// Daily Challenge hub: today's level + recent completion calendar.
+/// Daily Challenge hub: streak flame, today's puzzle and the 7-day coin
+/// ladder that grows with the streak.
 class DailyScreen extends ConsumerWidget {
   /// Creates the daily challenge screen.
   const DailyScreen({super.key});
+
+  static const _weekdays = [
+    'Monday',
+    'Tuesday',
+    'Wednesday',
+    'Thursday',
+    'Friday',
+    'Saturday',
+    'Sunday',
+  ];
+  static const _months = [
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
+  ];
+
+  /// "Wednesday, 9 December".
+  static String friendlyDate(DateTime d) =>
+      '${_weekdays[d.weekday - 1]}, ${d.day} ${_months[d.month - 1]}';
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final today = DateTime.now();
     final key = DailyChallenge.dateKey(today);
-    final completed = SaveService.instance.isDailyCompleted(key);
+    final done = SaveService.instance.completedDailyDates;
+    final completed = done.contains(key);
     final level = DailyChallenge.generate(date: today);
+    final streak = DailyChallenge.streak(done, today);
+    final todayDay = DailyChallenge.streakDayForToday(done, today);
+    final coins = RewardRules.dailyCoinsForStreak(todayDay);
 
     return GameBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
         appBar: AppBar(
           backgroundColor: Colors.transparent,
-          title: const Text('Daily Challenge'),
+          title: const OutlinedText('Daily Challenge', fontSize: 24),
           centerTitle: true,
         ),
         body: ListView(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
           children: [
-            const Center(child: AssetIcon(AssetPaths.daily, size: 80)),
-            const SizedBox(height: 12),
+            _StreakHero(streak: streak, completed: completed),
+            const SizedBox(height: 6),
             Text(
-              key,
+              friendlyDate(today),
               textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.titleLarge,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 20,
+                fontWeight: FontWeight.w900,
+              ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 4),
             Text(
               completed
-                  ? 'Completed today — come back tomorrow!'
-                  : 'A fresh puzzle seeded from today’s date. Par ${level.par}.',
+                  ? 'Done for today. A new puzzle unlocks at midnight.'
+                  : 'One fresh puzzle, the same for every player today.',
               textAlign: TextAlign.center,
+              style: const TextStyle(color: GameConfig.textMuted, height: 1.3),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 18),
             CandyButton(
               label: completed ? 'Play again' : 'Play Daily',
-              height: 62,
-              fontSize: 24,
-              icon: const AssetIcon(AssetPaths.play, size: 34),
+              subtitle: completed ? 'No coins on replays' : 'Win +$coins coins',
+              color: completed ? CandyColor.purple : CandyColor.orange,
+              height: 70,
+              fontSize: 26,
+              icon: const AssetIcon(AssetPaths.play, size: 36),
               onPressed: () {
+                ref.read(analyticsServiceProvider).dailyStart(key);
                 Navigator.of(context).pushNamed(
                   AppRoutes.game,
                   arguments: {
@@ -63,13 +107,20 @@ class DailyScreen extends ConsumerWidget {
                 );
               },
             ),
-            const SizedBox(height: 28),
-            Text(
-              'Last 14 days',
-              style: Theme.of(context).textTheme.titleMedium,
+            const SizedBox(height: 26),
+            const OutlinedText('Streak rewards', fontSize: 18),
+            const SizedBox(height: 4),
+            const Text(
+              'Win the daily puzzle on days in a row and the coins grow. '
+              'Miss a day and the ladder starts again.',
+              style: TextStyle(color: GameConfig.textMuted, fontSize: 12.5),
             ),
-            const SizedBox(height: 8),
-            _DailyStrip(anchor: today),
+            const SizedBox(height: 12),
+            _StreakLadder(
+              // Position of today on the ladder, and whether it is won.
+              today: ((todayDay - 1) % RewardRules.dailyStreakCoins.length) + 1,
+              todayDone: completed,
+            ),
           ],
         ),
       ),
@@ -77,29 +128,100 @@ class DailyScreen extends ConsumerWidget {
   }
 }
 
-class _DailyStrip extends StatelessWidget {
-  const _DailyStrip({required this.anchor});
-  final DateTime anchor;
+class _StreakHero extends StatelessWidget {
+  const _StreakHero({required this.streak, required this.completed});
+  final int streak;
+  final bool completed;
 
   @override
   Widget build(BuildContext context) {
-    final days = List.generate(14, (i) {
-      return DateTime(
-        anchor.year,
-        anchor.month,
-        anchor.day,
-      ).subtract(Duration(days: 13 - i));
-    });
+    final lit = streak > 0;
+    final flame = SizedBox(
+      width: 120,
+      height: 120,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Icon(
+            Icons.local_fire_department_rounded,
+            size: 120,
+            color: lit ? const Color(0xFFFF9A2E) : const Color(0x55FFFFFF),
+            shadows: lit
+                ? const [Shadow(color: Color(0xAAFF6A00), blurRadius: 30)]
+                : null,
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 34),
+            child: Icon(
+              Icons.local_fire_department_rounded,
+              size: 62,
+              color: lit ? const Color(0xFFFFE066) : const Color(0x33FFFFFF),
+            ),
+          ),
+          if (lit)
+            Padding(
+              padding: const EdgeInsets.only(top: 48),
+              child: Text(
+                '$streak',
+                style: const TextStyle(
+                  color: Color(0xFF8A2A00),
+                  fontSize: 26,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+    return Semantics(
+      label: '$streak day streak',
+      excludeSemantics: true,
+      child: Column(
+        children: [
+          lit && !completed ? Pulsing(child: flame) : flame,
+          OutlinedText(
+            streak == 0
+                ? 'Start a streak today!'
+                : streak == 1
+                ? '1 day streak'
+                : '$streak day streak',
+            fontSize: 22,
+            color: lit ? const Color(0xFFFFC83D) : Colors.white,
+          ),
+        ],
+      ),
+    );
+  }
+}
 
-    return Wrap(
-      spacing: 6,
-      runSpacing: 6,
+/// Seven coin chests, one per streak day. Past days are ticked, today
+/// glows, and day 7 is the big one.
+class _StreakLadder extends StatelessWidget {
+  const _StreakLadder({required this.today, required this.todayDone});
+
+  /// Today's 1-based position on the ladder.
+  final int today;
+  final bool todayDone;
+
+  @override
+  Widget build(BuildContext context) {
+    final rewards = RewardRules.dailyStreakCoins;
+    return Row(
       children: [
-        for (final day in days)
-          _DayChip(
-            day: day,
-            done: SaveService.instance.isDailyCompleted(
-              DailyChallenge.dateKey(day),
+        for (var i = 0; i < rewards.length; i++)
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2.5),
+              child: _LadderDay(
+                day: i + 1,
+                coins: rewards[i],
+                state: i + 1 < today || (i + 1 == today && todayDone)
+                    ? _DayState.won
+                    : i + 1 == today
+                    ? _DayState.today
+                    : _DayState.ahead,
+                big: i == rewards.length - 1,
+              ),
             ),
           ),
       ],
@@ -107,21 +229,96 @@ class _DailyStrip extends StatelessWidget {
   }
 }
 
-class _DayChip extends StatelessWidget {
-  const _DayChip({required this.day, required this.done});
-  final DateTime day;
-  final bool done;
+enum _DayState { won, today, ahead }
+
+class _LadderDay extends StatelessWidget {
+  const _LadderDay({
+    required this.day,
+    required this.coins,
+    required this.state,
+    required this.big,
+  });
+
+  final int day;
+  final int coins;
+  final _DayState state;
+  final bool big;
 
   @override
   Widget build(BuildContext context) {
-    final label = '${day.month}/${day.day}';
-    return Chip(
-      avatar: Icon(
-        done ? Icons.check_circle : Icons.circle_outlined,
-        size: 16,
-        color: done ? Colors.green : null,
+    final won = state == _DayState.won;
+    final today = state == _DayState.today;
+    final card = Container(
+      height: big ? 96 : 86,
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: won
+              ? const [Color(0xFF4E8C2E), Color(0xFF2F5E1A)]
+              : today
+              ? const [Color(0xFFFFB443), Color(0xFFE8681F)]
+              : big
+              ? const [Color(0xFF7A3FB0), Color(0xFF4A2172)]
+              : const [Color(0xFF3C2A5C), Color(0xFF2B1C45)],
+        ),
+        border: Border.all(
+          color: today
+              ? const Color(0xFFFFF0B3)
+              : big
+              ? const Color(0xFFFFC83D)
+              : const Color(0x33FFFFFF),
+          width: today || big ? 2 : 1,
+        ),
+        boxShadow: today
+            ? const [BoxShadow(color: Color(0x88FF9A2E), blurRadius: 12)]
+            : null,
       ),
-      label: Text(label, style: const TextStyle(fontSize: 12)),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            'Day $day',
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+          won
+              ? const Icon(Icons.check_rounded, color: Colors.white, size: 26)
+              : big
+              ? const Icon(
+                  Icons.inventory_2_rounded,
+                  color: Color(0xFFFFC83D),
+                  size: 26,
+                )
+              : const CoinIcon(size: 22),
+          FittedBox(
+            child: Text(
+              '$coins',
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 13,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    return Semantics(
+      label:
+          'Day $day, $coins coins, '
+          '${won
+              ? 'won'
+              : today
+              ? 'today'
+              : 'ahead'}',
+      excludeSemantics: true,
+      child: today ? Pulsing(child: card) : card,
     );
   }
 }

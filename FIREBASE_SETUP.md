@@ -8,10 +8,26 @@ Config files already in the repo:
 - Android: `android/app/google-services.json`
 - iOS: `ios/Runner/GoogleService-Info.plist` (included in Runner target)
 
-## Enable Flutter Firebase SDKs
+## Analytics & Crashlytics (in app)
+
+Implemented in code:
+
+- `FirebaseBootstrap.ensureInitialized()` in `lib/main.dart`
+- `ErrorReporter` → Firebase Crashlytics (Flutter + zone errors, non-fatals)
+- `AnalyticsService` → Firebase Analytics gameplay events
+- Android Gradle: `com.google.gms.google-services` + `com.google.firebase.crashlytics`
+
+### Console steps you must do once
+
+1. Firebase Console → **masala-pour-game** → **Crashlytics** → enable for Android/iOS apps if prompted.
+2. Confirm **Analytics** is enabled for those apps.
+3. On a device/simulator debug build: Settings → **Test Crashlytics crash**, relaunch, wait a few minutes, check Crashlytics.
+4. Analytics DebugView (Android):
+   `adb shell setprop debug.firebase.analytics.app com.masalapour.app`
+
+### Optional FlutterFire regenerate
 
 ```bash
-flutter pub add firebase_core firebase_analytics firebase_crashlytics firebase_remote_config
 dart pub global activate flutterfire_cli
 flutterfire configure --project=masala-pour-game \
   --platforms=android,ios \
@@ -19,14 +35,7 @@ flutterfire configure --project=masala-pour-game \
   --ios-bundle-id=com.masalapour.app
 ```
 
-Then in `main.dart`:
-
-```dart
-await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
-```
-
-Point [AnalyticsService] / [RemoteConfigService] at the Firebase SDKs (keep the
-same method names). Remote Config keys:
+Remote Config is **not** required for Phase 1 (local defaults remain). Future keys:
 
 | Key | Default |
 | --- | --- |
@@ -35,17 +44,11 @@ same method names). Remote Config keys:
 | `interstitial_min_seconds` | 90 |
 | `free_undos_per_level` | 3 |
 
-## Verify
-
-- Analytics DebugView (ADB): `adb shell setprop debug.firebase.analytics.app com.masalapour.app`
-- Crashlytics: force a test crash once in a non-store build
-- Remote Config: change a key and confirm interstitial timing updates after fetch
-
 ## Cloud backup (anonymous login + Firestore)
 
 The app backs up each player's save to `players/{key}` in Firestore, where
 `key` is a SHA-256 hash of a phone id that survives uninstall/reinstall
-(Android `ANDROID_ID`; iOS: random id in the Keychain). Code:
+(Android `ANDROID_ID`; on iOS a random id kept in the Keychain). Code:
 `lib/core/cloud/cloud_save_service.dart`, merge rules in `save_merge.dart`.
 
 One-time console setup (project **masala-pour-game**):
@@ -55,8 +58,7 @@ One-time console setup (project **masala-pour-game**):
    near your players.
 3. Firestore → Rules → paste the contents of `firestore.rules` → Publish.
 
-Until steps 1–2 are done the app logs
-`CloudSave: start failed … CONFIGURATION_NOT_FOUND` and simply plays offline.
+Until steps 1–2 are done the app logs a cloud-save failure and plays offline.
 
 Play Console → Data safety: declare **Device or other IDs** and **App activity
 (game progress)**, collected for **App functionality**, not shared.

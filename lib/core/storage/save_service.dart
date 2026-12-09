@@ -1,7 +1,10 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../config/game_config.dart';
+import '../monitoring/error_reporter.dart';
 import '../settings/settings_model.dart';
 
 /// Storage keys used by [SaveService].
@@ -20,6 +23,8 @@ abstract final class _Keys {
   static const String loginDay = 'login_day';
   static const String chestsClaimed = 'chests_claimed';
   static const String dailyCoinsDates = 'daily_coins_dates';
+  static const String savedGame = 'saved_game';
+  static const String skillHistory = 'skill_history';
 
   // Settings
   static const String soundOn = 'setting_sound_on';
@@ -51,7 +56,12 @@ class SaveService {
   /// Initialises shared preferences. Safe to call multiple times (re-initialises
   /// the prefs instance, which allows test setUp to call it with mock values).
   static Future<void> init() async {
-    _prefs = await SharedPreferences.getInstance();
+    try {
+      _prefs = await SharedPreferences.getInstance();
+    } catch (e, st) {
+      ErrorReporter.recordNonFatal(e, st, reason: 'local_save_init_failed');
+      rethrow;
+    }
   }
 
   static SharedPreferences get _p => _prefs!;
@@ -69,6 +79,16 @@ class SaveService {
 
   /// Replaces saved values with [snapshot] (after a cloud restore).
   Future<void> importSnapshot(Map<String, Object> snapshot) async {
+    try {
+      await _importSnapshotBody(snapshot);
+      _changed();
+    } catch (e, st) {
+      ErrorReporter.recordNonFatal(e, st, reason: 'local_save_import_failed');
+      rethrow;
+    }
+  }
+
+  Future<void> _importSnapshotBody(Map<String, Object> snapshot) async {
     for (final entry in snapshot.entries) {
       final v = entry.value;
       switch (v) {
@@ -90,12 +110,18 @@ class SaveService {
 
   // ── Current level ──────────────────────────────────────────────────────────
 
-  /// The 1-based id of the highest level the player has reached.
-  int get currentLevel => _p.getInt(_Keys.currentLevel) ?? 1;
+  /// The 1-based id of the highest level the player has reached, capped at
+  /// the last campaign level (finishing it stores one past the end).
+  int get currentLevel =>
+      (_p.getInt(_Keys.currentLevel) ?? 1).clamp(1, GameConfig.totalLevels);
+
+  /// Whether every campaign level has been completed.
+  bool get campaignComplete =>
+      (_p.getInt(_Keys.currentLevel) ?? 1) > GameConfig.totalLevels;
 
   /// Advances [currentLevel] to [id] if [id] > current.
   Future<void> advanceLevel(int id) async {
-    if (id > currentLevel) {
+    if (id > (_p.getInt(_Keys.currentLevel) ?? 1)) {
       await _p.setInt(_Keys.currentLevel, id);
       _changed();
     }
@@ -170,6 +196,63 @@ class SaveService {
     await _p.remove('${_Keys.levelUndosPrefix}$levelId');
     _changed();
   }
+
+  // ── Skill history (adaptive difficulty) ───────────────────────────────────
+
+  /// Recent level results as stored JSON (a list), or null.
+  Object? loadSkillHistoryJson() {
+    final raw = _p.getString(_Keys.skillHistory);
+    if (raw == null) return null;
+    try {
+      return jsonDecode(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Stores recent level results ([json] must be JSON-encodable).
+  Future<void> saveSkillHistoryJson(Object json) async {
+    await _p.setString(_Keys.skillHistory, jsonEncode(json));
+    _changed();
+  }
+
+  // ── In-progress level (resume) ─────────────────────────────────────────────
+
+  /// The in-progress level snapshot (see `SavedGame`) for the campaign or
+  /// the [daily] slot, or null. Local only: it changes on every move, so it
+  /// is not part of the cloud backup.
+  Map<String, Object?>? loadSavedGameJson({bool daily = false}) {
+    final raw = _p.getString(_savedGameKey(daily));
+    if (raw == null) return null;
+    try {
+      return (jsonDecode(raw) as Map).cast<String, Object?>();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Stores the in-progress level snapshot in its slot.
+  Future<void> saveGameJson(
+    Map<String, Object?> json, {
+    bool daily = false,
+  }) async {
+    await _p.setString(_savedGameKey(daily), jsonEncode(json));
+    savedGameRevision.value++;
+  }
+
+  /// Forgets the in-progress level in the campaign or [daily] slot.
+  Future<void> clearSavedGame({bool daily = false}) async {
+    if (!_p.containsKey(_savedGameKey(daily))) return;
+    await _p.remove(_savedGameKey(daily));
+    savedGameRevision.value++;
+  }
+
+  /// Bumps whenever an in-progress level is saved or cleared (for the Home
+  /// screen's "Continue" label).
+  static final ValueNotifier<int> savedGameRevision = ValueNotifier(0);
+
+  static String _savedGameKey(bool daily) =>
+      daily ? '${_Keys.savedGame}_daily' : _Keys.savedGame;
 
   // ── Settings persistence ───────────────────────────────────────────────────
 

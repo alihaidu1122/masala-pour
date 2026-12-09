@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 
+import '../../core/monitoring/error_reporter.dart';
 import 'level.dart';
 
 /// Loads and caches levels from `assets/levels/levels_001_300.json`.
@@ -25,18 +26,33 @@ class LevelRepository {
   /// Loads and caches all levels (idempotent).
   Future<List<Level>> loadAll() async {
     if (_cache != null) return _cache!;
-    final raw = await _assets.loadString(assetPath);
-    _cache = parseLevelsJson(raw);
-    return _cache!;
+    try {
+      final raw = await _assets.loadString(assetPath);
+      _cache = parseLevelsJson(raw);
+      return _cache!;
+    } catch (e, st) {
+      ErrorReporter.recordNonFatal(e, st, reason: 'levels_load_failed');
+      rethrow;
+    }
   }
 
   /// Returns a level by 1-based [id].
   Future<Level> getById(int id) async {
-    final levels = await loadAll();
-    return levels.firstWhere(
-      (level) => level.id == id,
-      orElse: () => throw StateError('Level $id not found'),
-    );
+    try {
+      final levels = await loadAll();
+      return levels.firstWhere(
+        (level) => level.id == id,
+        orElse: () => throw StateError('Level $id not found'),
+      );
+    } catch (e, st) {
+      ErrorReporter.recordNonFatal(
+        e,
+        st,
+        reason: 'level_get_failed',
+        context: {'level': id},
+      );
+      rethrow;
+    }
   }
 
   /// Clears the in-memory cache (mainly for tests).

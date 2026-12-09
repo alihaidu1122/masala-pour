@@ -2,11 +2,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../config/game_config.dart';
+import '../levels/adaptive_difficulty.dart';
 import '../levels/level.dart';
 import '../levels/level_repository.dart';
 import '../logic/board_state.dart';
 import '../logic/rules.dart';
 import '../logic/undo_stack.dart';
+import 'saved_game.dart';
 
 /// High-level phase of the game screen.
 enum GamePhase {
@@ -21,6 +23,9 @@ enum GamePhase {
 
   /// No legal move exists and the board is not won.
   stuck,
+
+  /// The HARD level pour limit ran out before the win.
+  outOfPours,
 
   /// Every jar is empty or a complete single-colour jar.
   won,
@@ -39,6 +44,11 @@ class GameState {
     required this.selectedJar,
     required this.extraJarAdded,
     this.hidden = const [],
+    this.pourLimit,
+    this.poursUsed = 0,
+    this.order,
+    this.packed = const [],
+    this.orderStatus = OrderStatus.waiting,
   });
 
   /// Initial state before any level loads.
@@ -75,6 +85,25 @@ class GameState {
   /// Per jar: bottom layers still hidden ("?"). Only ever decreases.
   final List<int> hidden;
 
+  /// Max pours on this attempt (HARD levels), or null for unlimited.
+  final int? pourLimit;
+
+  /// Pours made on this attempt. Undo does not give pours back.
+  final int poursUsed;
+
+  /// Pours left before the limit, or null when unlimited.
+  int? get poursLeft =>
+      pourLimit == null ? null : (pourLimit! - poursUsed).clamp(0, 9999);
+
+  /// Customer order on this level, if any.
+  final CustomerOrder? order;
+
+  /// Colours packed so far, in the order they were completed.
+  final List<int> packed;
+
+  /// Where the customer order stands (fulfilled or left is final).
+  final OrderStatus orderStatus;
+
   /// Hidden layers in jar [index].
   int hiddenAt(int index) => index < hidden.length ? hidden[index] : 0;
 
@@ -99,6 +128,11 @@ class GameState {
     Object? selectedJar = _sentinel,
     bool? extraJarAdded,
     List<int>? hidden,
+    Object? pourLimit = _sentinel,
+    int? poursUsed,
+    Object? order = _sentinel,
+    List<int>? packed,
+    OrderStatus? orderStatus,
   }) {
     return GameState(
       phase: phase ?? this.phase,
@@ -111,6 +145,11 @@ class GameState {
           : selectedJar as int?,
       extraJarAdded: extraJarAdded ?? this.extraJarAdded,
       hidden: hidden ?? this.hidden,
+      pourLimit: pourLimit == _sentinel ? this.pourLimit : pourLimit as int?,
+      poursUsed: poursUsed ?? this.poursUsed,
+      order: order == _sentinel ? this.order : order as CustomerOrder?,
+      packed: packed ?? this.packed,
+      orderStatus: orderStatus ?? this.orderStatus,
     );
   }
 }
@@ -201,6 +240,13 @@ class GameController extends Notifier<GameState> {
 
   // ── Level lifecycle ───────────────────────────────────────────────────────
 
+  /// Rules for the current attempt (free undos, pour limit, order).
+  LevelTuning? _tuning;
+
+  /// Hidden-layer state before each move on the undo stack, so an undo
+  /// hides again whatever that move revealed (no free peeking).
+  final List<List<int>> _hiddenBefore = [];
+
   /// Loads [levelId] from the repository and resets all counters.
   Future<void> loadLevel(int levelId) async {
     state = GameState.loading();
@@ -208,24 +254,34 @@ class GameController extends Notifier<GameState> {
     _applyLevel(level);
   }
 
-  /// Loads an already-built [level] (campaign or daily).
-  void loadLevelData(Level level) {
+  /// Fetches campaign level [levelId] without loading it.
+  Future<Level> fetchLevel(int levelId) => _repository.getById(levelId);
+
+  /// Loads an already-built [level] (campaign or daily). [tuning] sets the
+  /// attempt's rules; its level replaces [level] when given.
+  void loadLevelData(Level level, {LevelTuning? tuning}) {
     state = GameState.loading();
-    _applyLevel(level);
+    _tuning = tuning;
+    _applyLevel(tuning?.level ?? level);
   }
+
+  int get _freeUndos => _tuning?.freeUndos ?? GameConfig.freeUndosPerLevel;
 
   void _applyLevel(Level level) {
     final board = level.toBoardState();
     _undo.reset(board);
+    _hiddenBefore.clear();
     state = GameState(
       phase: GamePhase.playing,
       board: board,
       level: level,
       moveCount: 0,
-      undosLeft: GameConfig.freeUndosPerLevel,
+      undosLeft: _freeUndos,
       selectedJar: null,
       extraJarAdded: false,
       hidden: revealHidden(_initialHidden(level), board),
+      pourLimit: _tuning?.pourLimit,
+      order: _tuning?.order,
     );
   }
 
@@ -233,21 +289,96 @@ class GameController extends Notifier<GameState> {
     for (var i = 0; i < level.jars.length; i++) level.hiddenAt(i),
   ];
 
+  /// Snapshot of the level in progress under [key], or null when there is
+  /// nothing worth resuming (no moves yet, or the level is over).
+  SavedGame? snapshotFor(String key) {
+    final s = state;
+    if (s.board == null || s.moveCount == 0 && s.poursUsed == 0) return null;
+    if (s.phase == GamePhase.won || s.phase == GamePhase.loading) return null;
+    final history = _undo.history;
+    return SavedGame(
+      key: key,
+      history: history.isEmpty ? [s.board!] : history,
+      moveCount: s.moveCount,
+      undosLeft: s.undosLeft,
+      extraJarAdded: s.extraJarAdded,
+      hidden: s.hidden,
+      pourLimit: s.pourLimit,
+      poursUsed: s.poursUsed,
+      order: s.order,
+      packed: s.packed,
+      orderStatus: s.orderStatus,
+    );
+  }
+
+  /// Loads [level] and continues from [saved] (board, moves, undo history).
+  /// Falls back to a fresh start if [saved] doesn't fit this level.
+  void resumeLevel(Level level, SavedGame saved, {LevelTuning? tuning}) {
+    state = GameState.loading();
+    _tuning = tuning;
+    final play = tuning?.level ?? level;
+    final fits =
+        saved.board.jarCount >= play.jars.length &&
+        saved.board.jarCount <= play.jars.length + 1 &&
+        saved.history.every((b) => b.jarCount >= play.jars.length);
+    if (!fits) {
+      _applyLevel(play);
+      return;
+    }
+    final board = saved.board;
+    _undo.restore(saved.history);
+    _hiddenBefore.clear();
+    final limit = saved.pourLimit ?? tuning?.pourLimit;
+    state = GameState(
+      phase: _phaseFor(board, saved.poursUsed, limit),
+      board: board,
+      level: play,
+      moveCount: saved.moveCount,
+      undosLeft: saved.undosLeft,
+      selectedJar: null,
+      extraJarAdded: saved.extraJarAdded,
+      hidden: revealHidden(saved.hidden, board),
+      pourLimit: limit,
+      poursUsed: saved.poursUsed,
+      order: saved.order ?? tuning?.order,
+      packed: saved.packed,
+      orderStatus: saved.orderStatus,
+    );
+  }
+
+  GamePhase _phaseFor(BoardState board, int poursUsed, int? limit) {
+    if (_rules.isWon(board)) return GamePhase.won;
+    if (limit != null && poursUsed >= limit) return GamePhase.outOfPours;
+    if (_rules.isStuck(board)) return GamePhase.stuck;
+    return GamePhase.playing;
+  }
+
   /// Resets the current level to its initial board.
   void restart() {
     final level = state.level;
     if (level == null) return;
     final board = level.toBoardState();
     _undo.reset(board);
+    _hiddenBefore.clear();
     state = state.copyWith(
       phase: GamePhase.playing,
       board: board,
       moveCount: 0,
-      undosLeft: GameConfig.freeUndosPerLevel,
+      undosLeft: _freeUndos,
       selectedJar: null,
       extraJarAdded: false,
       hidden: revealHidden(_initialHidden(level), board),
+      poursUsed: 0,
+      packed: const [],
+      orderStatus: OrderStatus.waiting,
     );
+  }
+
+  /// Replaces the attempt's rules after a restart (tuning can change with
+  /// each try: more pours, a spare jar).
+  void retune(LevelTuning tuning) {
+    _tuning = tuning;
+    _applyLevel(tuning.level);
   }
 
   // ── Tap handling ──────────────────────────────────────────────────────────
@@ -310,6 +441,13 @@ class GameController extends Notifier<GameState> {
     return TapResult.pour(from: from, to: to, count: count);
   }
 
+  /// Whether pouring [from] → [to] would finish the level.
+  bool wouldWin(int from, int to) {
+    final board = state.board;
+    if (board == null || _rules.pourCount(board, from, to) == 0) return false;
+    return _rules.isWon(_rules.applyPour(board, from, to).board);
+  }
+
   // ── Called by Flame after pour animation finishes ─────────────────────────
 
   /// Applies the logical pour [from] → [to] once the animation is done.
@@ -320,34 +458,67 @@ class GameController extends Notifier<GameState> {
     final result = _rules.applyPour(s.board!, from, to);
     final newBoard = result.board;
     _undo.push(newBoard);
+    _hiddenBefore.add(s.hidden);
 
-    final GamePhase nextPhase;
-    if (_rules.isWon(newBoard)) {
-      nextPhase = GamePhase.won;
-    } else if (_rules.isStuck(newBoard)) {
-      nextPhase = GamePhase.stuck;
-    } else {
-      nextPhase = GamePhase.playing;
-    }
-
+    final pours = s.poursUsed + 1;
+    final packed = _packedAfter(s.packed, newBoard);
     state = s.copyWith(
-      phase: nextPhase,
+      phase: _phaseFor(newBoard, pours, s.pourLimit),
       board: newBoard,
       moveCount: s.moveCount + 1,
+      poursUsed: pours,
       hidden: revealHidden(s.hidden, newBoard),
+      packed: packed,
+      orderStatus: _orderAfter(s, packed, pours),
     );
+  }
+
+  /// [previous] packed colours kept while still complete, plus new ones.
+  List<int> _packedAfter(List<int> previous, BoardState board) {
+    final now = <int>{
+      for (final jar in board.jars)
+        if (jar.isComplete) jar.layers.first,
+    };
+    return [
+      for (final c in previous)
+        if (now.contains(c)) c,
+      for (final c in now)
+        if (!previous.contains(c)) c,
+    ];
+  }
+
+  OrderStatus _orderAfter(GameState s, List<int> packed, int pours) {
+    final order = s.order;
+    if (order == null || s.orderStatus != OrderStatus.waiting) {
+      return s.orderStatus;
+    }
+    return order.statusFor(packed: packed, poursUsed: pours);
   }
 
   // ── Helpers ───────────────────────────────────────────────────────────────
 
+  /// Whether there is a move to take back (ignores the undo allowance).
+  bool get hasUndoHistory => _undo.canUndo;
+
   /// Undoes the last move. Returns the restored board, or null if unavailable.
+  ///
+  /// Layers revealed by the undone move are hidden again, so pouring to
+  /// peek and undoing doesn't give the mystery away. Pours are not refunded.
   BoardState? undo() {
     final s = state;
-    if (s.phase != GamePhase.playing && s.phase != GamePhase.stuck) return null;
+    // Out of pours: undo would not help (pours aren't refunded).
+    if (s.phase != GamePhase.playing && s.phase != GamePhase.stuck) {
+      return null;
+    }
     if (s.undosLeft <= 0) return null;
 
     final prev = _undo.undo();
     if (prev == null) return null;
+
+    final before = _hiddenBefore.isEmpty ? null : _hiddenBefore.removeLast();
+    final hidden = before != null && before.length == prev.jarCount
+        ? before
+        : revealHidden(s.hidden, prev);
 
     state = s.copyWith(
       phase: GamePhase.playing,
@@ -355,8 +526,8 @@ class GameController extends Notifier<GameState> {
       moveCount: (s.moveCount - 1).clamp(0, 9999),
       undosLeft: s.undosLeft - 1,
       selectedJar: null,
-      // Revealed layers stay revealed after an undo.
-      hidden: revealHidden(s.hidden, prev),
+      hidden: revealHidden(hidden, prev),
+      packed: _packedAfter(s.packed, prev),
     );
     return prev;
   }
@@ -366,17 +537,29 @@ class GameController extends Notifier<GameState> {
     state = state.copyWith(undosLeft: state.undosLeft + count);
   }
 
+  /// Adds [count] pours to the limit and resumes play.
+  void grantPours(int count) {
+    final s = state;
+    if (s.pourLimit == null || s.board == null) return;
+    final limit = s.pourLimit! + count;
+    state = s.copyWith(
+      pourLimit: limit,
+      phase: _phaseFor(s.board!, s.poursUsed, limit),
+    );
+  }
+
   /// Adds one extra empty jar. Can only be used once per level.
   void addExtraJar() {
     final s = state;
     if (s.board == null || s.extraJarAdded) return;
     final newBoard = s.board!.withExtraEmptyJar();
     _undo.push(newBoard);
+    _hiddenBefore.add(s.hidden);
     state = s.copyWith(
       board: newBoard,
       extraJarAdded: true,
       hidden: [...s.hidden, 0],
-      phase: _rules.isStuck(newBoard) ? GamePhase.stuck : GamePhase.playing,
+      phase: _phaseFor(newBoard, s.poursUsed, s.pourLimit),
     );
   }
 }

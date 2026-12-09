@@ -335,7 +335,7 @@ class _MiniJarPreview extends StatelessWidget {
                 Container(
                   height: 22,
                   color: hidden && i < layers.length - 1
-                      ? const Color(0xFF3B2160)
+                      ? GameConfig.hiddenLayerColor
                       : layers[i],
                   alignment: Alignment.center,
                   child: hidden && i < layers.length - 1

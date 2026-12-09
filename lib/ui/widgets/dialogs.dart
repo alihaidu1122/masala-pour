@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../config/asset_paths.dart';
 import '../../config/game_config.dart';
+import '../../core/rewards/reward_rules.dart';
 import 'asset_icon.dart';
 import 'coin_widgets.dart';
 import 'game_ui.dart';
@@ -34,10 +35,20 @@ abstract final class GameDialogs {
     int coins = 0,
     int chestCoins = 0,
     String? chestLabel,
+    int routeStep = 0,
+    bool routeChest = false,
+    int orderCoins = 0,
+    bool closeCall = false,
+    Future<bool> Function()? onDoubleCoins,
   }) {
     return showGameDialog<void>(
       context,
       builder: (_) => _WinDialog(
+        routeStep: routeStep,
+        routeChest: routeChest,
+        orderCoins: orderCoins,
+        closeCall: closeCall,
+        onDoubleCoins: onDoubleCoins,
         level: level,
         stars: stars,
         moves: moves,
@@ -47,6 +58,57 @@ abstract final class GameDialogs {
         coins: coins,
         chestCoins: chestCoins,
         chestLabel: chestLabel,
+      ),
+    );
+  }
+
+  /// Shows the "Out of pours" dialog for HARD levels with a pour limit.
+  static Future<void> showOutOfPours(
+    BuildContext context, {
+    required int extra,
+    required int price,
+    required VoidCallback onMore,
+    required VoidCallback onRestart,
+  }) {
+    return showGameDialog<void>(
+      context,
+      builder: (_) => _RibbonPanel(
+        title: 'Out of pours!',
+        color: CandyColor.red,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'So close! This HARD level has a pour limit.\n'
+              'Keep going with a few more, or try a fresh start.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: GameConfig.textLight,
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 18),
+            CandyButton(
+              label: '+$extra Pours',
+              subtitle: 'Watch ad or $price coins',
+              color: CandyColor.blue,
+              height: 58,
+              icon: const AssetIcon(AssetPaths.skip, size: 30),
+              onPressed: onMore,
+            ),
+            const SizedBox(height: 10),
+            CandyButton(
+              label: 'Try again',
+              color: CandyColor.green,
+              height: 52,
+              fontSize: 20,
+              icon: const AssetIcon(AssetPaths.restart, size: 28),
+              onPressed: onRestart,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -114,6 +176,63 @@ abstract final class GameDialogs {
   }
 }
 
+/// Two-choice prompt in the game's ribbon style (resume, leave, quit).
+/// Resolves to true for the primary choice, false for the secondary one,
+/// and null when dismissed (back button / tap outside).
+Future<bool?> showChoiceDialog(
+  BuildContext context, {
+  required String title,
+  required String message,
+  required String primaryLabel,
+  required String secondaryLabel,
+  IconData icon = Icons.help_outline_rounded,
+  CandyColor primaryColor = CandyColor.green,
+  CandyColor ribbonColor = CandyColor.purple,
+}) {
+  return showGameDialog<bool>(
+    context,
+    barrierDismissible: true,
+    builder: (ctx) => _RibbonPanel(
+      title: title,
+      color: ribbonColor,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Icon(icon, size: 64, color: GameConfig.brandAccent),
+          const SizedBox(height: 12),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: GameConfig.textLight,
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              height: 1.35,
+            ),
+          ),
+          const SizedBox(height: 18),
+          CandyButton(
+            label: primaryLabel,
+            color: primaryColor,
+            height: 56,
+            fontSize: 22,
+            onPressed: () => Navigator.of(ctx).pop(true),
+          ),
+          const SizedBox(height: 10),
+          CandyButton(
+            label: secondaryLabel,
+            color: CandyColor.purple,
+            height: 48,
+            fontSize: 18,
+            onPressed: () => Navigator.of(ctx).pop(false),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
 /// Panel with a ribbon title overlapping its top edge.
 class _RibbonPanel extends StatelessWidget {
   const _RibbonPanel({
@@ -161,7 +280,21 @@ class _WinDialog extends StatefulWidget {
     this.coins = 0,
     this.chestCoins = 0,
     this.chestLabel,
+    this.routeStep = 0,
+    this.routeChest = false,
+    this.orderCoins = 0,
+    this.closeCall = false,
+    this.onDoubleCoins,
   });
+
+  /// Customer order bonus earned on this win.
+  final int orderCoins;
+
+  /// Won with only a few pours left.
+  final bool closeCall;
+
+  /// Watches an ad to double [coins]; null hides the button.
+  final Future<bool> Function()? onDoubleCoins;
 
   final int level;
   final int stars;
@@ -173,12 +306,33 @@ class _WinDialog extends StatefulWidget {
   final int chestCoins;
   final String? chestLabel;
 
+  /// Step 1..5 on the route chest bar (0 hides it, e.g. daily).
+  final int routeStep;
+
+  /// Whether this win opened the route chest.
+  final bool routeChest;
+
   @override
   State<_WinDialog> createState() => _WinDialogState();
 }
 
 class _WinDialogState extends State<_WinDialog>
     with SingleTickerProviderStateMixin {
+  bool _doubled = false;
+  bool _doubling = false;
+
+  Future<void> _double() async {
+    final cb = widget.onDoubleCoins;
+    if (cb == null || _doubled || _doubling) return;
+    setState(() => _doubling = true);
+    final ok = await cb();
+    if (!mounted) return;
+    setState(() {
+      _doubling = false;
+      _doubled = ok;
+    });
+  }
+
   late final AnimationController _c = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1300),
@@ -230,11 +384,13 @@ class _WinDialogState extends State<_WinDialog>
     final title = widget.level <= 0
         ? 'Daily Complete!'
         : 'Level ${widget.level} Complete!';
-    final praise = switch (widget.stars) {
-      3 => 'Perfect pour!',
-      2 => 'Great job!',
-      _ => 'Well done!',
-    };
+    final praise = widget.closeCall
+        ? 'Close one!'
+        : switch (widget.stars) {
+            3 => 'Perfect pour!',
+            2 => 'Great job!',
+            _ => 'Well done!',
+          };
     return _RibbonPanel(
       title: widget.stars >= 3 ? 'Perfect!' : 'Complete!',
       color: CandyColor.green,
@@ -278,13 +434,43 @@ class _WinDialogState extends State<_WinDialog>
           ),
           if (widget.coins > 0) ...[
             const SizedBox(height: 14),
-            _EarnedCoins(amount: widget.coins),
+            _EarnedCoins(
+              key: ValueKey(_doubled),
+              amount: _doubled ? widget.coins * 2 : widget.coins,
+            ),
+          ],
+          if (widget.orderCoins > 0) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Customer bonus +${widget.orderCoins}',
+              style: const TextStyle(
+                color: Color(0xFF8CF5C8),
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ],
+          if (widget.routeStep > 0 && !widget.routeChest) ...[
+            const SizedBox(height: 12),
+            RouteChestBar(step: widget.routeStep),
           ],
           if (widget.chestCoins > 0) ...[
             const SizedBox(height: 12),
             _ChestReward(amount: widget.chestCoins, label: widget.chestLabel),
           ],
           const SizedBox(height: 22),
+          if (widget.onDoubleCoins != null && !_doubled) ...[
+            CandyButton(
+              label: _doubling ? 'Loading…' : 'Double coins',
+              subtitle: 'Watch ad',
+              color: CandyColor.blue,
+              height: 50,
+              fontSize: 18,
+              icon: const CoinIcon(size: 26),
+              onPressed: _doubling ? null : _double,
+            ),
+            const SizedBox(height: 10),
+          ],
           CandyButton(
             label: 'Next Level',
             height: 60,
@@ -496,7 +682,7 @@ class _OutOfUndosDialog extends StatelessWidget {
 
 /// "+N coins" row with a count-up and a coin burst.
 class _EarnedCoins extends StatelessWidget {
-  const _EarnedCoins({required this.amount});
+  const _EarnedCoins({super.key, required this.amount});
   final int amount;
 
   @override
@@ -708,6 +894,119 @@ class _HelperOfferDialog extends StatelessWidget {
                 fontSize: 16,
                 fontWeight: FontWeight.w800,
               ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Five stops to the next route chest; the newest stop fills in as the
+/// dialog opens. The chest sits on stop 5 (the HARD level).
+class RouteChestBar extends StatefulWidget {
+  /// Creates the bar at [step] (1..5).
+  const RouteChestBar({super.key, required this.step});
+
+  /// Stops cleared towards the chest, including this win.
+  final int step;
+
+  @override
+  State<RouteChestBar> createState() => _RouteChestBarState();
+}
+
+class _RouteChestBarState extends State<RouteChestBar>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 700),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    Future<void>.delayed(const Duration(milliseconds: 500), () {
+      if (mounted) _c.forward();
+    });
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final total = RewardRules.routeChestEvery;
+    final left = total - widget.step;
+    return Semantics(
+      label: left == 1
+          ? 'Route chest after the next level'
+          : 'Route chest in $left levels',
+      excludeSemantics: true,
+      child: Column(
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var i = 1; i < total; i++) ...[
+                AnimatedBuilder(
+                  animation: _c,
+                  builder: (context, _) {
+                    final t = i < widget.step
+                        ? 1.0
+                        : i == widget.step
+                        ? Curves.easeOutBack.transform(_c.value)
+                        : 0.0;
+                    return Container(
+                      width: 26,
+                      height: 26,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: const Color(0x44000000),
+                        border: Border.all(
+                          color: const Color(0x55FFFFFF),
+                          width: 1.5,
+                        ),
+                      ),
+                      alignment: Alignment.center,
+                      child: Transform.scale(
+                        scale: t.clamp(0.0, 1.2),
+                        child: Container(
+                          width: 18,
+                          height: 18,
+                          decoration: const BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Color(0xFFFFC83D),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                Container(
+                  width: 14,
+                  height: 3,
+                  color: i < widget.step
+                      ? const Color(0xFFFFC83D)
+                      : const Color(0x55FFFFFF),
+                ),
+              ],
+              const Icon(
+                Icons.inventory_2_rounded,
+                color: Color(0xFFFFC83D),
+                size: 32,
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            left == 1 ? 'Chest on the next level!' : 'Chest in $left levels',
+            style: const TextStyle(
+              color: Color(0xFFFFE6A8),
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
             ),
           ),
         ],

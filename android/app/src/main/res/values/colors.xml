@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Matches the Flutter splash background (GameConfig.bgMid) so there is
+         no white flash while the engine starts. -->
+    <color name="launch_background">#FF3B0F6B</color>
+</resources>

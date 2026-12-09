@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../analytics/analytics_service.dart';
 import '../storage/progress_provider.dart';
 import '../storage/save_service.dart';
 import 'reward_rules.dart';
@@ -46,18 +47,22 @@ class WalletNotifier extends Notifier<WalletState> {
     );
   }
 
+  AnalyticsService get _analytics => ref.read(analyticsServiceProvider);
+
   /// Adds [amount] coins.
-  Future<void> add(int amount) async {
+  Future<void> add(int amount, {String source = 'game'}) async {
     if (amount <= 0) return;
     await _svc.setCoins(_svc.coins + amount);
     state = _snapshot();
+    _analytics.coinsEarned(amount: amount, source: source);
   }
 
   /// Spends [amount] coins if the balance allows. Returns success.
-  Future<bool> trySpend(int amount) async {
+  Future<bool> trySpend(int amount, {String sink = 'helper'}) async {
     if (_svc.coins < amount) return false;
     await _svc.setCoins(_svc.coins - amount);
     state = _snapshot();
+    _analytics.coinsSpent(amount: amount, sink: sink);
     return true;
   }
 
@@ -73,6 +78,8 @@ class WalletNotifier extends Notifier<WalletState> {
     await _svc.recordLoginClaim(now(), status.day);
     await _svc.setCoins(_svc.coins + amount);
     state = _snapshot();
+    _analytics.loginRewardClaimed(day: status.day, amount: amount);
+    _analytics.coinsEarned(amount: amount, source: 'login');
     return amount;
   }
 
@@ -83,16 +90,23 @@ class WalletNotifier extends Notifier<WalletState> {
     await _svc.markChestClaimed(chapterIndex);
     await _svc.setCoins(_svc.coins + amount);
     state = _snapshot();
+    _analytics.chapterChestClaimed(chapter: chapterIndex, amount: amount);
+    _analytics.coinsEarned(amount: amount, source: 'chapter_chest');
     return amount;
   }
 
-  /// Pays Daily Challenge coins once per [dateKey]. Returns coins granted.
-  Future<int> claimDailyChallenge(String dateKey) async {
+  /// Pays Daily Challenge coins once per [dateKey]; [amount] grows with the
+  /// streak (see [RewardRules.dailyCoinsForStreak]). Returns coins granted.
+  Future<int> claimDailyChallenge(
+    String dateKey, {
+    int amount = RewardRules.dailyChallengeCoins,
+  }) async {
     if (_svc.dailyCoinsPaid(dateKey)) return 0;
     await _svc.markDailyCoinsPaid(dateKey);
-    await _svc.setCoins(_svc.coins + RewardRules.dailyChallengeCoins);
+    await _svc.setCoins(_svc.coins + amount);
     state = _snapshot();
-    return RewardRules.dailyChallengeCoins;
+    _analytics.coinsEarned(amount: amount, source: 'daily_challenge');
+    return amount;
   }
 }
 

@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'config/game_config.dart';
+import 'core/analytics/analytics_navigator_observer.dart';
+import 'core/analytics/analytics_service.dart';
 import 'game/levels/level.dart';
 import 'ui/screens/daily_screen.dart';
 import 'ui/screens/game_screen.dart';
@@ -8,6 +11,7 @@ import 'ui/screens/home_screen.dart';
 import 'ui/screens/level_select_screen.dart';
 import 'ui/screens/settings_screen.dart';
 import 'ui/screens/shop_screen.dart';
+import 'ui/screens/spice_book_screen.dart';
 import 'ui/screens/splash_screen.dart';
 
 /// Named routes used by [MasalaSortApp].
@@ -19,6 +23,7 @@ abstract final class AppRoutes {
   static const String settings = '/settings';
   static const String shop = '/shop';
   static const String daily = '/daily';
+  static const String spiceBook = '/spice-book';
 }
 
 /// Arguments for [GameScreen] when launching campaign or daily levels.
@@ -55,12 +60,12 @@ class GameRouteArgs {
 }
 
 /// Root MaterialApp: theme, routes, portrait-friendly layout.
-class MasalaSortApp extends StatelessWidget {
+class MasalaSortApp extends ConsumerWidget {
   /// Creates the app shell.
   const MasalaSortApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final scheme = ColorScheme.fromSeed(
       seedColor: GameConfig.bgGlow,
       brightness: Brightness.dark,
@@ -71,6 +76,9 @@ class MasalaSortApp extends StatelessWidget {
     return MaterialApp(
       title: GameConfig.appName,
       debugShowCheckedModeBanner: false,
+      navigatorObservers: [
+        AnalyticsNavigatorObserver(ref.read(analyticsServiceProvider)),
+      ],
       theme: ThemeData(
         colorScheme: scheme,
         useMaterial3: true,
@@ -162,6 +170,11 @@ class MasalaSortApp extends StatelessWidget {
         return MaterialPageRoute<void>(
           settings: settings,
           builder: (_) => const DailyScreen(),
+        );
+      case AppRoutes.spiceBook:
+        return MaterialPageRoute<void>(
+          settings: settings,
+          builder: (_) => const SpiceBookScreen(),
         );
       default:
         return MaterialPageRoute<void>(

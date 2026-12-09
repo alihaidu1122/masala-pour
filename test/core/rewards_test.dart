@@ -8,10 +8,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   group('RewardRules', () {
     test('level coins scale with stars and difficulty', () {
-      expect(RewardRules.levelCoins(stars: 1, difficultyTier: 0), 10);
-      expect(RewardRules.levelCoins(stars: 3, difficultyTier: 0), 20);
-      expect(RewardRules.levelCoins(stars: 3, difficultyTier: 1), 40);
-      expect(RewardRules.levelCoins(stars: 2, difficultyTier: 2), 45);
+      expect(RewardRules.levelCoins(stars: 1, difficultyTier: 0), 5);
+      expect(RewardRules.levelCoins(stars: 3, difficultyTier: 0), 10);
+      expect(RewardRules.levelCoins(stars: 3, difficultyTier: 1), 20);
+      expect(RewardRules.levelCoins(stars: 2, difficultyTier: 2), 21);
     });
 
     test('login streak continues, wraps after 7, resets after a gap', () {
@@ -84,7 +84,7 @@ void main() {
       final w = c.read(walletProvider.notifier);
       expect(await w.claimChest(0), RewardRules.chapterChestCoins(0));
       expect(await w.claimChest(0), 0);
-      expect(await w.claimDailyChallenge('2026-11-14'), 50);
+      expect(await w.claimDailyChallenge('2026-11-14'), 15);
       expect(await w.claimDailyChallenge('2026-11-14'), 0);
     });
   });

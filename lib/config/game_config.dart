@@ -10,11 +10,26 @@ class GameConfig {
   static const String appTagline = 'Spice Color Puzzle';
   static const String packageName = 'com.masalapour.app';
 
+  /// Public legal pages (Firebase Hosting).
+  static const String privacyPolicyUrl =
+      'https://masala-pour-game.web.app/privacy';
+  static const String termsOfServiceUrl =
+      'https://masala-pour-game.web.app/terms';
+  static const String supportEmail = 'supportspicestudio@gmail.com';
+
+  /// When true, every campaign level is playable from level select.
+  /// Off by default; test builds can pass
+  /// `--dart-define=MASALA_UNLOCK_ALL=true` to jump to any chapter.
+  static const bool unlockAllLevels = bool.fromEnvironment('MASALA_UNLOCK_ALL');
+
+  /// Total campaign levels.
+  static const int totalLevels = 300;
+
   /// Default layers each jar can hold.
   static const int defaultJarCapacity = 4;
 
   /// Free undos granted at the start of each level.
-  static const int freeUndosPerLevel = 3;
+  static const int freeUndosPerLevel = 2;
 
   /// Default pour animation duration (ms). Settings can speed this up.
   static const int pourAnimationMs = 650;
@@ -63,6 +78,16 @@ class GameConfig {
   /// Secondary text colour on dark backgrounds.
   static const Color textMuted = Color(0xFFCDB8E8);
 
+  /// Opaque neutral interior of every jar (the "reading zone"). Identical in
+  /// all chapters so spice colours always sit on the same backing.
+  static const Color jarInterior = Color(0xFF1B1726);
+
+  /// Colour of a mystery ("?") layer.
+  static const Color hiddenLayerColor = Color(0xFF4A2D7A);
+
+  /// Colour of the "?" glyph on a mystery layer.
+  static const Color hiddenGlyphColor = Color(0xFFFFE082);
+
   /// Ten clearly different spice colours (bright on the purple background),
   /// each with a colour-blind symbol.
   static const List<SpiceColor> spices = [
@@ -79,7 +104,8 @@ class GameConfig {
     ),
     SpiceColor(id: 6, name: 'Mint', color: Color(0xFF1DE9B6), symbol: '◇'),
     SpiceColor(id: 7, name: 'Lavender', color: Color(0xFFB388FF), symbol: '✶'),
-    SpiceColor(id: 8, name: 'Cinnamon', color: Color(0xFF8D4E2A), symbol: '✧'),
+    // Lightened from 0xFF8D4E2A for ≥ 3:1 contrast with [jarInterior].
+    SpiceColor(id: 8, name: 'Cinnamon', color: Color(0xFFA0603A), symbol: '✧'),
     SpiceColor(id: 9, name: 'Salt', color: Color(0xFFF2F2F2), symbol: '✪'),
   ];
 
@@ -95,72 +121,84 @@ class GameConfig {
       Color(0xFF3B0F6B),
       Color(0xFF1A0633),
       Color(0xFF9C27B0),
+      CalmMood.monsoon,
     ),
     ChapterTheme(
       'Chili Bazaar',
       Color(0xFF5A0F1E),
       Color(0xFF24040B),
       Color(0xFFE53935),
+      CalmMood.garden,
     ),
     ChapterTheme(
       'Cardamom Gardens',
       Color(0xFF0D4A3C),
       Color(0xFF04201A),
       Color(0xFF26A69A),
+      CalmMood.garden,
     ),
     ChapterTheme(
       'Turmeric Palace',
       Color(0xFF5A3A07),
       Color(0xFF241503),
       Color(0xFFFFB300),
+      CalmMood.night,
     ),
     ChapterTheme(
       'Indigo Night',
       Color(0xFF0F1F5C),
       Color(0xFF050A26),
       Color(0xFF3D5AFE),
+      CalmMood.night,
     ),
     ChapterTheme(
       'Rose Courtyard',
       Color(0xFF5C0F45),
       Color(0xFF26041C),
       Color(0xFFEC407A),
+      CalmMood.garden,
     ),
     ChapterTheme(
       'Mint Harbor',
       Color(0xFF0A4552),
       Color(0xFF031C22),
       Color(0xFF26C6DA),
+      CalmMood.monsoon,
     ),
     ChapterTheme(
       'Cinnamon Desert',
       Color(0xFF5E2A12),
       Color(0xFF260F05),
       Color(0xFFFF7043),
+      CalmMood.night,
     ),
     ChapterTheme(
       'Lavender Fields',
       Color(0xFF3F2A78),
       Color(0xFF170C33),
       Color(0xFFB388FF),
+      CalmMood.garden,
     ),
     ChapterTheme(
       'Pepper Peaks',
       Color(0xFF263238),
       Color(0xFF0B1013),
       Color(0xFF78909C),
+      CalmMood.monsoon,
     ),
     ChapterTheme(
       'Golden Souk',
       Color(0xFF4E3B0A),
       Color(0xFF1F1702),
       Color(0xFFFFD54F),
+      CalmMood.night,
     ),
     ChapterTheme(
       'Royal Masala',
       Color(0xFF2A0845),
       Color(0xFF0E0118),
       Color(0xFFFFC400),
+      CalmMood.monsoon,
     ),
   ];
 
@@ -173,10 +211,31 @@ class GameConfig {
       chapters[chapterIndex(levelId)];
 }
 
+/// Calm weather scene shown behind the jars, with matching ambient sound.
+enum CalmMood {
+  /// Soft rain, drops on the glass and far-away thunder.
+  monsoon,
+
+  /// Sun rays, drifting petals and birdsong.
+  garden,
+
+  /// Stars, fireflies and crickets.
+  night,
+}
+
 /// Backdrop colours and name for one chapter.
 class ChapterTheme {
   /// Creates a chapter theme.
-  const ChapterTheme(this.name, this.top, this.bottom, this.glow);
+  const ChapterTheme(
+    this.name,
+    this.top,
+    this.bottom,
+    this.glow, [
+    this.mood = CalmMood.monsoon,
+  ]);
+
+  /// The calm weather scene (visuals and ambient sound) for this chapter.
+  final CalmMood mood;
 
   final String name;
 

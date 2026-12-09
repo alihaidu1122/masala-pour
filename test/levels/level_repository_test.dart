@@ -93,7 +93,9 @@ void main() {
     expect(byId[46]!.capacity, 5);
     expect(byId[33]!.intro, LevelIntro.lockedJars);
     expect(byId[33]!.hasLocks, isTrue);
-    expect(levels.where((l) => l.hasLocks).length, greaterThan(40));
+    // Locks are introduced one rule at a time (not stacked with mystery or
+    // tall jars), so they appear on roughly every eighth level.
+    expect(levels.where((l) => l.hasLocks).length, greaterThan(30));
     // Every colour jar starts full (no half-empty free space).
     for (final l in levels.where((l) => l.id > 5)) {
       final filled = l.jars.where((j) => j.isNotEmpty);

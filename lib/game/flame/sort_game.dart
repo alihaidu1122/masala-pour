@@ -11,6 +11,9 @@ import '../controller/game_controller.dart';
 import '../logic/board_state.dart';
 import '../logic/jar.dart';
 import 'board_background.dart';
+import 'aurora.dart';
+import 'calm_scene.dart';
+import 'board_layout.dart';
 import 'effects.dart';
 import 'jar_component.dart';
 import 'pour_animation.dart';
@@ -71,10 +74,36 @@ class SortGame extends FlameGame {
   BoardState? _lastBoard;
 
   final BoardBackground _background = BoardBackground();
+  final CalmSceneComponent _scene = CalmSceneComponent();
+  final AuroraComponent _aurora = AuroraComponent();
+
+  /// Spice aurora behind the jars (for tests and settings).
+  AuroraComponent get aurora => _aurora;
+
+  /// A far-away glow in the monsoon sky (timed to the rain recording).
+  void skyFlash() => _scene.flash();
+
+  /// The calm weather scene (for tests).
+  CalmSceneComponent get calmScene => _scene;
+  BoardLayout? _layout;
+
+  /// The current board layout (for tests and debugging).
+  BoardLayout? get layout => _layout;
   Vector2? _layoutSize;
 
   /// Chapter backdrop.
-  set theme(ChapterTheme value) => _background.theme = value;
+  set theme(ChapterTheme value) {
+    if (identical(_background.theme, value) && _scene.mood == value.mood) {
+      return;
+    }
+    _background.theme = value;
+    _aurora
+      ..baseColor = value.glow
+      ..reset();
+    _scene
+      ..mood = value.mood
+      ..reset();
+  }
 
   /// Space reserved at the top for the HUD (logical px).
   double topInset = 120;
@@ -90,7 +119,12 @@ class SortGame extends FlameGame {
   @override
   Future<void> onLoad() async {
     _background.size = size.clone();
+    _scene.size = size.clone();
+    _aurora.size = size.clone();
+    _placeAurora();
     add(_background);
+    add(_aurora);
+    add(_scene);
   }
 
   @override
@@ -98,6 +132,9 @@ class SortGame extends FlameGame {
     super.onGameResize(size);
     wake();
     _background.size = size.clone();
+    _scene.size = size.clone();
+    _aurora.size = size.clone();
+    _placeAurora();
     final changed =
         _layoutSize == null ||
         (_layoutSize!.x - size.x).abs() > 0.5 ||
@@ -114,6 +151,12 @@ class SortGame extends FlameGame {
     wake();
     final jarCountChanged = board.jarCount != _builtForJarCount;
     _lastBoard = board;
+    _scene.setProgress(_packedShare(board));
+    _placeAurora();
+    _aurora.setColors([
+      for (final j in board.jars)
+        if (j.isComplete) GameConfig.spiceById(j.layers.first).color,
+    ]);
 
     if (jarCountChanged || _jars.isEmpty) {
       _rebuildLayout(board, animateIn: _jars.isEmpty);
@@ -121,6 +164,25 @@ class SortGame extends FlameGame {
     }
 
     _syncJarData(board);
+  }
+
+  /// Share of colours already packed into full jars (0..1).
+  /// Keeps the aurora in the open sky between the HUD and the jars.
+  void _placeAurora() {
+    // syncBoard can run before the first layout pass on a fresh screen.
+    if (!hasLayout) return;
+    final h = size.y;
+    if (h <= 0) return;
+    _aurora
+      ..bandTop = (topInset * 0.8 / h).clamp(0.0, 0.6)
+      ..bandBottom = ((topInset + h * 0.2) / h).clamp(0.1, 0.8);
+  }
+
+  static double _packedShare(BoardState board) {
+    final colors = <int>{for (final j in board.jars) ...j.layers};
+    if (colors.isEmpty) return 0;
+    final packed = board.jars.where((j) => j.isComplete).length;
+    return packed / colors.length;
   }
 
   /// Applies updated settings without rebuilding the layout.
@@ -166,19 +228,22 @@ class SortGame extends FlameGame {
     _jars.clear();
     _builtForJarCount = board.jarCount;
 
-    final layout = _BoardLayout.compute(
-      size,
-      board.jarCount,
+    final layout = BoardLayout.compute(
+      Size(size.x, size.y),
+      [for (final j in board.jars) j.capacity],
       topInset: topInset,
       bottomInset: bottomInset,
     );
+    _layout = layout;
 
     for (var i = 0; i < board.jarCount; i++) {
+      final slot = layout.slots[i];
       final comp = JarComponent(
         jarIndex: i,
         jar: board.jars[i],
-        position: layout.positions[i],
-        jarSize: layout.jarSize,
+        position: Vector2(slot.anchor.dx, slot.anchor.dy),
+        jarSize: Vector2(slot.size.width, slot.size.height),
+        hitRect: slot.hitRect.shift(-slot.anchor),
         onTap: _handleTap,
         onDragStarted: _handleDragStart,
         onDragMoved: _handleDragMove,
@@ -297,6 +362,13 @@ class SortGame extends FlameGame {
   int? _findTargetJar(int fromIndex, Vector2 touchPos) {
     int? bestTarget;
     double bestDist = double.infinity;
+    // The dragged jar's anchor is its bottom; aim with its middle instead.
+    final dragged = fromIndex >= 0 && fromIndex < _jars.length
+        ? _jars[fromIndex]
+        : null;
+    final aim = dragged == null
+        ? Offset(touchPos.x, touchPos.y)
+        : Offset(touchPos.x, touchPos.y - dragged.jarSize.y * 0.5);
 
     for (var i = 0; i < _jars.length; i++) {
       if (i == fromIndex) continue;
@@ -304,15 +376,15 @@ class SortGame extends FlameGame {
       final home = jar.home;
       final sz = jar.jarSize;
 
-      final left = home.x - sz.x * 0.75;
-      final right = home.x + sz.x * 0.75;
-      final top = home.y - sz.y * 1.30;
-      final bottom = home.y + sz.y * 0.20;
+      // Inside the target's tap cell, or near the jar itself.
+      final inCell = jar.hitRectWorld.contains(aim);
+      final near =
+          touchPos.x >= home.x - sz.x * 0.75 &&
+          touchPos.x <= home.x + sz.x * 0.75 &&
+          touchPos.y >= home.y - sz.y * 1.30 &&
+          touchPos.y <= home.y + sz.y * 0.20;
 
-      if (touchPos.x >= left &&
-          touchPos.x <= right &&
-          touchPos.y >= top &&
-          touchPos.y <= bottom) {
+      if (inCell || near) {
         final dist = (touchPos - home).length;
         if (dist < bestDist) {
           bestDist = dist;
@@ -348,6 +420,19 @@ class SortGame extends FlameGame {
     add(_stream!);
 
     final src = _jars[from];
+    // The winning pour plays in slow motion with a rising drumroll.
+    _finale = controller.wouldWin(from, to);
+    if (_finale) {
+      soundService?.playRiser();
+      hapticsService?.tap();
+      final t = _jars[to];
+      add(
+        GameEffects.jarCompleteSparkle(
+          center: t.home - Vector2(0, t.jarSize.y * 0.5),
+          color: const Color(0xFFFFD36B),
+        ),
+      );
+    }
     _anim = PourAnimation(
       fromIndex: from,
       toIndex: to,
@@ -357,15 +442,31 @@ class SortGame extends FlameGame {
       jarHeight: src.jarSize.y,
       mouthHalfWidth: src.mouthHalfWidth,
       layerCount: count,
-      speedFactor: speedFactor,
+      speedFactor: _finale ? speedFactor * finaleSlowdown : speedFactor,
       screenWidth: size.x,
       startPos: startPos,
     );
   }
 
+  /// Speed of the final pour compared with a normal one.
+  static const double finaleSlowdown = 0.45;
+
+  /// Whether the running pour wins the level.
+  bool _finale = false;
+
   void _clearStream() {
     _stream?.removeFromParent();
     _stream = null;
+  }
+
+  /// Longest frame step fed to animations. After an idle pause the first
+  /// frame's dt can be seconds long (or negative), which made the jar-lift
+  /// spring explode and the tapped jar vanish off-screen.
+  static const double maxFrameDt = 1 / 20;
+
+  @override
+  void updateTree(double dt) {
+    super.updateTree(dt.isFinite ? dt.clamp(0.0, maxFrameDt) : 0.0);
   }
 
   @override
@@ -380,7 +481,10 @@ class SortGame extends FlameGame {
   double _idleFor = 0;
 
   void _checkIdle(double dt) {
+    // The calm scene is always gently moving, so keep drawing while it shows.
     final busy =
+        _scene.enabled ||
+        _aurora.animate ||
         _anim != null ||
         _jars.any((j) => j.isBusy) ||
         children.any(
@@ -524,6 +628,14 @@ class SortGame extends FlameGame {
   }
 
   void _celebrateWin() {
+    _scene.celebrate();
+    final board = _lastBoard;
+    if (board != null) {
+      _aurora.celebrate([
+        for (final c in {for (final j in board.jars) ...j.layers})
+          GameConfig.spiceById(c).color,
+      ]);
+    }
     soundService?.playWin();
     hapticsService?.win();
     for (var i = 0; i < _jars.length; i++) {
@@ -537,75 +649,14 @@ class SortGame extends FlameGame {
       ),
     );
     add(GameEffects.confettiRain(width: size.x, colors: colors));
+    _finale = false;
     // Let the celebration play before the dialog appears.
     add(
       TimerComponent(
-        period: 1.1,
+        period: 1.4,
         removeOnFinish: true,
         onTick: onLevelComplete,
       ),
     );
-  }
-}
-
-/// Computes jar size, jar positions and shelf rectangles for a board.
-class _BoardLayout {
-  _BoardLayout(this.jarSize, this.positions, this.shelves);
-
-  final Vector2 jarSize;
-  final List<Vector2> positions;
-  final List<Rect> shelves;
-
-  static _BoardLayout compute(
-    Vector2 gs,
-    int count, {
-    required double topInset,
-    required double bottomInset,
-  }) {
-    final rows = count <= 5 ? 1 : 2;
-    final cols = (count / rows).ceil();
-
-    const hPad = 18.0;
-    const aspect = 0.46; // width / height
-    final areaTop = topInset;
-    final areaBottom = gs.y - bottomInset;
-    final areaH = math.max(120.0, areaBottom - areaTop);
-    final rowH = areaH / rows;
-
-    final gap = cols >= 6 ? 10.0 : 16.0;
-    final maxW = (gs.x - hPad * 2 - (cols - 1) * gap) / cols;
-    var w = math.min(maxW, 78.0);
-    var h = w / aspect;
-    final maxH = rowH * 0.62;
-    if (h > maxH) {
-      h = maxH;
-      w = h * aspect;
-    }
-
-    // Stack the rows as a compact block centred in the play area.
-    final rowGap = rows > 1 ? h * 0.42 : 0.0;
-    final blockH = rows * h + (rows - 1) * rowGap;
-    final blockTop = areaTop + (areaH - blockH) / 2 + h * 0.04;
-
-    final positions = <Vector2>[];
-    final shelves = <Rect>[];
-    for (var row = 0; row < rows; row++) {
-      final inRow = row < rows - 1 ? cols : count - (rows - 1) * cols;
-      final rowWidth = inRow * w + (inRow - 1) * gap;
-      final startX = (gs.x - rowWidth) / 2 + w / 2;
-      final bottomY = blockTop + h + row * (h + rowGap);
-      for (var col = 0; col < inRow; col++) {
-        positions.add(Vector2(startX + col * (w + gap), bottomY));
-      }
-      final shelfW = math.min(gs.x - 16, rowWidth + w * 0.7);
-      shelves.add(
-        Rect.fromCenter(
-          center: Offset(gs.x / 2, bottomY + 7),
-          width: shelfW,
-          height: 14,
-        ),
-      );
-    }
-    return _BoardLayout(Vector2(w, h), positions, shelves);
   }
 }

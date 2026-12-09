@@ -5,11 +5,12 @@ import 'dart:io' show Platform;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:crypto/crypto.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../firebase/firebase_bootstrap.dart';
+import '../monitoring/error_reporter.dart';
 import '../storage/save_service.dart';
 import 'save_merge.dart';
 
@@ -45,20 +46,34 @@ class CloudSaveService with WidgetsBindingObserver {
   Future<bool> startAndRestore() async {
     if (kIsWeb || !(Platform.isAndroid || Platform.isIOS)) return false;
     try {
-      if (Firebase.apps.isEmpty) await Firebase.initializeApp();
+      final ok = await FirebaseBootstrap.ensureInitialized();
+      if (!ok) {
+        ErrorReporter.log('CloudSave skipped: Firebase not ready');
+        return false;
+      }
       final auth = FirebaseAuth.instance;
-      if (auth.currentUser == null) await auth.signInAnonymously();
+      if (auth.currentUser == null) {
+        try {
+          await auth.signInAnonymously();
+        } catch (e, st) {
+          ErrorReporter.recordNonFatal(e, st, reason: 'anon_auth_failed');
+          return false;
+        }
+      }
 
       final stableId = await _channel.invokeMethod<String>('getStableId');
-      if (stableId == null || stableId.isEmpty) return false;
+      if (stableId == null || stableId.isEmpty) {
+        ErrorReporter.log('CloudSave: empty stable device id');
+        return false;
+      }
       final key = sha256.convert(utf8.encode('$_salt:$stableId')).toString();
       _doc = FirebaseFirestore.instance.collection('players').doc(key);
 
       WidgetsBinding.instance.addObserver(this);
       SaveService.onChanged = scheduleUpload;
       return await _restore();
-    } catch (e) {
-      debugPrint('CloudSave: start failed: $e');
+    } catch (e, st) {
+      ErrorReporter.recordNonFatal(e, st, reason: 'cloud_save_start_failed');
       return false;
     }
   }
@@ -89,8 +104,10 @@ class CloudSaveService with WidgetsBindingObserver {
       if (changed.isNotEmpty) await save.importSnapshot(changed);
       unawaited(uploadNow());
       return SaveMerge.cloudIsAhead(local, cloud);
-    } catch (e) {
-      debugPrint('CloudSave: restore failed: $e');
+    } catch (e, st) {
+      ErrorReporter.recordNonFatal(e, st, reason: 'cloud_restore_failed');
+      // Allow offline play; mark restore checked so local progress can upload later.
+      _restoreChecked = true;
       return false;
     }
   }
@@ -117,7 +134,8 @@ class CloudSaveService with WidgetsBindingObserver {
       final snapshot = {
         for (final e in save.exportSnapshot().entries)
           if (!e.key.startsWith('restarts_') &&
-              !e.key.startsWith('level_undos_'))
+              !e.key.startsWith('level_undos_') &&
+              !e.key.startsWith('saved_game'))
             e.key: e.value,
       };
       await doc.set({
@@ -128,8 +146,8 @@ class CloudSaveService with WidgetsBindingObserver {
         'uid': FirebaseAuth.instance.currentUser?.uid,
         'updatedAt': FieldValue.serverTimestamp(),
       });
-    } catch (e) {
-      debugPrint('CloudSave: upload failed: $e');
+    } catch (e, st) {
+      ErrorReporter.recordNonFatal(e, st, reason: 'cloud_upload_failed');
     }
   }
 

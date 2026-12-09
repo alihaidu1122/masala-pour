@@ -1,17 +1,30 @@
 import 'package:flutter/foundation.dart';
 
+/// Which production rewarded inventory a placement uses.
+enum RewardedAdKind {
+  /// Shop "Free coins" video.
+  coins,
+
+  /// In-level helpers (undo pack, +1 jar, skip) — the game's hint benefits.
+  hint,
+}
+
 /// Ad unit IDs and default frequency knobs.
 ///
-/// Debug builds always use Google's official test unit IDs.
-/// Replace production IDs before releasing.
+/// Debug / profile builds always use Google's official test rewarded unit.
+/// Release builds use the production coins / hint units.
 class AdsConfig {
   AdsConfig._();
 
-  /// Google sample AdMob **app** id (Android). Replace for release.
-  static const String androidAppId = 'ca-app-pub-3940256099942544~3347511713';
+  /// Production AdMob **app** id (Android).
+  static const String androidAppId = 'ca-app-pub-3057737353829307~4829420651';
+
+  /// Google sample AdMob app id (Android) — debug tooling only.
+  static const String androidTestAppId =
+      'ca-app-pub-3940256099942544~3347511713';
 
   /// Forced between-level (interstitial) ads. Off by design: the only ads in
-  /// the game are optional videos the player chooses for a helper.
+  /// the game are optional videos the player chooses for a helper or coins.
   static const bool interstitialsEnabled = false;
 
   /// No interstitial ads before this level (1-based).
@@ -24,7 +37,7 @@ class AdsConfig {
   static const int interstitialMinSeconds = 90;
 
   /// Free undos granted at the start of each level (also Remote Config).
-  static const int freeUndosPerLevel = 3;
+  static const int freeUndosPerLevel = 2;
 
   // --- Google official Android test unit IDs ---
   // https://developers.google.com/admob/android/test-ads
@@ -33,18 +46,29 @@ class AdsConfig {
   static const String testRewardedAdUnitId =
       'ca-app-pub-3940256099942544/5224354917';
 
-  // --- Production unit IDs (replace before Play release) ---
+  // --- Production unit IDs (Android) ---
   static const String releaseInterstitialAdUnitId =
       'ca-app-pub-XXXX/INTERSTITIAL';
-  static const String releaseRewardedAdUnitId = 'ca-app-pub-XXXX/REWARDED';
+  static const String releaseRewardedCoinsAdUnitId =
+      'ca-app-pub-3057737353829307/3054525745';
+  static const String releaseRewardedHintAdUnitId =
+      'ca-app-pub-3057737353829307/8134240846';
 
   /// Interstitial unit for the current build mode.
   static String get interstitialAdUnitId =>
       kReleaseMode ? releaseInterstitialAdUnitId : testInterstitialAdUnitId;
 
-  /// Rewarded unit for the current build mode.
-  static String get rewardedAdUnitId =>
-      kReleaseMode ? releaseRewardedAdUnitId : testRewardedAdUnitId;
+  /// Rewarded unit for [kind] in the current build mode.
+  ///
+  /// Non-release builds always use the official test rewarded unit so
+  /// internal / closed testing does not burn production inventory.
+  static String rewardedAdUnitIdFor(RewardedAdKind kind) {
+    if (!kReleaseMode) return testRewardedAdUnitId;
+    return switch (kind) {
+      RewardedAdKind.coins => releaseRewardedCoinsAdUnitId,
+      RewardedAdKind.hint => releaseRewardedHintAdUnitId,
+    };
+  }
 
   /// IAP product id for remove-ads (Play Console).
   static const String removeAdsProductId = 'remove_ads';

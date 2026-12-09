@@ -34,6 +34,18 @@ class UndoStack {
     _future.clear();
   }
 
+  /// Boards from the oldest kept to the current one (for saving a game).
+  List<BoardState> get history => List.unmodifiable(_past);
+
+  /// Replaces the history with [boards] (oldest first, current last).
+  void restore(List<BoardState> boards) {
+    if (boards.isEmpty) throw ArgumentError('boards must not be empty');
+    _past
+      ..clear()
+      ..addAll(boards);
+    _future.clear();
+  }
+
   /// Records [state] as the new current board; clears redo branch.
   void push(BoardState state) {
     if (_past.isNotEmpty && _past.last == state) return;

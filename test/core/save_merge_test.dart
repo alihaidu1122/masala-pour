@@ -84,4 +84,23 @@ void main() {
     expect(SaveService.instance.coins, 99);
     expect(SaveService.instance.chestsClaimed, {0});
   });
+
+  test('in-progress level save never comes from the cloud', () {
+    final local = <String, Object>{
+      'current_level': 5,
+      'coins': 10,
+      'saved_game': '{"key":"level:5","local":true}',
+    };
+    final cloud = <String, Object>{
+      'current_level': 9,
+      'coins': 40,
+      'saved_game': '{"key":"level:9","stale":true}',
+      'saved_game_daily': '{"key":"daily:2026-01-01"}',
+    };
+    final m = SaveMerge.merge(local, cloud);
+    expect(SaveMerge.cloudIsAhead(local, cloud), isTrue);
+    expect(m['current_level'], 9);
+    expect(m['saved_game'], '{"key":"level:5","local":true}');
+    expect(m.containsKey('saved_game_daily'), isFalse);
+  });
 }

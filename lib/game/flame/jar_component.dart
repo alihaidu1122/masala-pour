@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:ui' as ui;
 
 import 'package:flame/components.dart';
 import 'package:flame/events.dart';
@@ -27,7 +28,11 @@ class JarComponent extends PositionComponent with TapCallbacks, DragCallbacks {
     this.colorBlindMode = false,
     this._introDelay = 0,
     this._hiddenCount = 0,
+    Rect? hitRect,
   }) : _jar = jar,
+       _hitRel =
+           hitRect ??
+           Rect.fromLTRB(-jarSize.x / 2, -jarSize.y, jarSize.x / 2, 0),
        _home = position.clone(),
        _capT = jar.isComplete ? 1 : 0,
        super(
@@ -56,6 +61,20 @@ class JarComponent extends PositionComponent with TapCallbacks, DragCallbacks {
 
   /// Logical width × height of the jar.
   final Vector2 jarSize;
+
+  /// Tap / drop cell relative to the bottom-centre anchor. Larger than the
+  /// drawn jar so small jars stay easy to hit.
+  final Rect _hitRel;
+
+  /// Tap / drop cell in world coordinates (around the home position).
+  Rect get hitRectWorld => _hitRel.shift(Offset(_home.x, _home.y));
+
+  @override
+  bool containsLocalPoint(Vector2 point) {
+    // Local origin is the top-left of the jar; the cell is stored relative
+    // to the bottom-centre anchor.
+    return _hitRel.contains(Offset(point.x - size.x / 2, point.y - size.y));
+  }
 
   /// Whether the jar is selected (lifted, glowing).
   bool isSelected;
@@ -91,7 +110,7 @@ class JarComponent extends PositionComponent with TapCallbacks, DragCallbacks {
   }
 
   // ── Hidden ("?") layers ──────────────────────────────────────────────────
-  static const Color _hiddenColor = Color(0xFF3B2160);
+  static const Color _hiddenColor = GameConfig.hiddenLayerColor;
   int _hiddenCount = 0;
   double _revealT = 1;
   int _revealFrom = 0; // layer index range being revealed [from, to)
@@ -133,12 +152,14 @@ class JarComponent extends PositionComponent with TapCallbacks, DragCallbacks {
   // ── Animation state ───────────────────────────────────────────────────────
   double _lift = 0; // current lift in px (animated toward target)
   double _liftVel = 0;
+  static const double _springStep = 1 / 240;
   double _glow = 0; // 0..1 selection glow
 
   double _introDelay;
   double _introT = 0; // 0..1 drop-in progress
 
   double _capT; // 0..1 lid drop progress
+  double _packT = 1; // 0..1 parcel wrap, close, and delivery animation
   double _popT = 1; // 0..1 completion pop
   double _bumpT = 1; // 0..1 landing squash
   double _hopDelay = -1; // win wave
@@ -151,6 +172,17 @@ class JarComponent extends PositionComponent with TapCallbacks, DragCallbacks {
   double _time = 0;
 
   late final List<_Speckle> _speckles;
+
+  // ── Render caches ─────────────────────────────────────────────────────────
+  // A resting jar looks the same every frame, so its drawing is recorded once
+  // and replayed. Rebuilding paths, gradients, ~50 grain dots and text layouts
+  // for every jar on every frame is what made pours stutter on slow phones.
+  ui.Picture? _contentPic;
+  Object? _contentKey;
+  ui.Picture? _packagePic;
+  Object? _packageKey;
+  Path? _bodyCache;
+  Size _bodyCacheSize = Size.zero;
 
   // ── Dragging / returning ──────────────────────────────────────────────────
   bool _isDragging = false;
@@ -260,9 +292,13 @@ class JarComponent extends PositionComponent with TapCallbacks, DragCallbacks {
     if (!_jar.isComplete && newJar.isComplete) {
       _justCompleted = true;
       _capT = 0;
+      _packT = 0;
       _popT = 0;
+      priority = 100;
     } else if (!newJar.isComplete) {
       _capT = 0;
+      _packT = 1;
+      priority = 0;
     }
     _jar = newJar;
   }
@@ -291,6 +327,10 @@ class JarComponent extends PositionComponent with TapCallbacks, DragCallbacks {
     if (!_isDragging && !_isReturning) position.setFrom(home);
   }
 
+  /// Current selection lift in px (for tests).
+  @visibleForTesting
+  double get lift => _lift;
+
   /// Whether this jar is mid-animation (used to pause drawing when idle).
   bool get isBusy {
     final targetLift = (isSelected || _isDragging) ? _h * 0.13 : 0.0;
@@ -300,6 +340,7 @@ class JarComponent extends PositionComponent with TapCallbacks, DragCallbacks {
         _liftVel.abs() > 1 ||
         (_glow - glowTarget).abs() > 0.02 ||
         (_jar.isComplete && _capT < 1) ||
+        _packT < 1 ||
         _popT < 1 ||
         _bumpT < 1 ||
         _hopT < 1 ||
@@ -330,14 +371,34 @@ class JarComponent extends PositionComponent with TapCallbacks, DragCallbacks {
     final targetLift = (isSelected || _isDragging) ? _h * 0.13 : 0.0;
     const stiffness = 520.0;
     const damping = 26.0;
-    final accel = (targetLift - _lift) * stiffness - _liftVel * damping;
-    _liftVel += accel * dt;
-    _lift += _liftVel * dt;
+    // Fixed small sub-steps: one big step per frame made this spring flip
+    // above/below its target every frame on slow phones (~20 fps), so jars
+    // visibly shook and dipped under the shelf.
+    var remaining = dt;
+    while (remaining > 1e-6) {
+      final step = min(remaining, _springStep);
+      remaining -= step;
+      final accel = (targetLift - _lift) * stiffness - _liftVel * damping;
+      _liftVel += accel * step;
+      _lift += _liftVel * step;
+      // Landing: the shelf stops the jar instead of letting it sink through.
+      if (_lift < 0 && targetLift == 0) {
+        _lift = 0;
+        _liftVel = 0;
+      }
+    }
+    // Safety net: never keep a broken spring state (jar would vanish).
+    if (!_lift.isFinite || !_liftVel.isFinite) {
+      _lift = targetLift;
+      _liftVel = 0;
+    }
 
     final glowTarget = (isSelected || _isDragging || isHovered) ? 1.0 : 0.0;
     _glow += (glowTarget - _glow) * min(1.0, dt * 14);
 
     if (_capT < 1 && _jar.isComplete) _capT = min(1, _capT + dt / 0.42);
+    if (_packT < 1) _packT = min(1, _packT + dt / 0.92);
+    if (_packT >= 1 && _jar.isComplete) priority = 0;
     if (_popT < 1) _popT = min(1, _popT + dt / 0.45);
     if (_bumpT < 1) _bumpT = min(1, _bumpT + dt / 0.28);
     if (_revealT < 1) _revealT = min(1, _revealT + dt / 0.45);
@@ -435,17 +496,104 @@ class JarComponent extends PositionComponent with TapCallbacks, DragCallbacks {
       );
     }
 
-    final body = _bodyPath(w, h);
+    final packageCover = _jar.isComplete
+        ? Curves.easeInOut.transform(((_packT - 0.18) / 0.58).clamp(0.0, 1.0))
+        : 0.0;
+    if (packageCover > 0) {
+      canvas.saveLayer(
+        Rect.fromLTWH(-w, -h, w * 3, h * 3),
+        Paint()..color = Colors.white.withValues(alpha: 1 - packageCover),
+      );
+    }
+
+    final body = _body(w, h);
     _drawGlow(canvas, body);
-    _drawGlassBack(canvas, body, w, h);
-    _drawPowder(canvas, body, w, h);
-    _drawGlassFront(canvas, body, w, h);
-    _drawRim(canvas, w, h);
-    _drawLid(canvas, w, h);
-    _drawLock(canvas, body, w, h);
+    // A finished parcel fully covers the jar: skip drawing what's hidden.
+    if (packageCover < 1) _drawContent(canvas, body, w, h);
+
+    if (packageCover > 0) canvas.restore();
+    if (_jar.isComplete && _packT >= 1) {
+      final key = (_jar.layers.first, w, h);
+      if (_packagePic == null || _packageKey != key) {
+        _packagePic?.dispose();
+        _packagePic = _record((c) => _drawPackage(c, w, h));
+        _packageKey = key;
+      }
+      canvas.drawPicture(_packagePic!);
+    } else {
+      _drawPackage(canvas, w, h);
+    }
 
     if (introAlpha < 1) canvas.restore();
     canvas.restore();
+  }
+
+  /// Glass, powder, rim, lid and lock. Replayed from a recording while the
+  /// jar is at rest; drawn live while it tilts, fills, reveals or unlocks.
+  void _drawContent(Canvas canvas, Path body, double w, double h) {
+    final still =
+        angle.abs() <= 0.01 &&
+        _revealT >= 1 &&
+        _unlockT >= 1 &&
+        _hiddenTop == 0 &&
+        (_pendingColor == null || _pendingAmount <= 0) &&
+        (!_jar.isComplete || _capT >= 1);
+    if (!still) {
+      _paintContent(canvas, body, w, h);
+      return;
+    }
+    final key = (
+      _jar.capacity,
+      Object.hashAll(_jar.layers),
+      _jar.layers.length,
+      _jar.isLocked,
+      _jar.isComplete,
+      _shownLock,
+      _hiddenCount,
+      colorBlindMode,
+      w,
+      h,
+    );
+    if (_contentPic == null || _contentKey != key) {
+      _contentPic?.dispose();
+      _contentPic = _record((c) => _paintContent(c, body, w, h));
+      _contentKey = key;
+    }
+    canvas.drawPicture(_contentPic!);
+  }
+
+  void _paintContent(Canvas canvas, Path body, double w, double h) {
+    _drawGlassBack(canvas, body, w, h);
+    _drawPowder(canvas, body, w, h);
+    _drawGlassFront(canvas, body, w, h);
+    _drawTallMarks(canvas, w, h);
+    _drawRim(canvas, w, h);
+    _drawLid(canvas, w, h);
+    _drawLock(canvas, body, w, h);
+  }
+
+  static ui.Picture _record(void Function(Canvas c) draw) {
+    final rec = ui.PictureRecorder();
+    draw(Canvas(rec));
+    return rec.endRecording();
+  }
+
+  Path _body(double w, double h) {
+    final s = Size(w, h);
+    if (_bodyCache == null || _bodyCacheSize != s) {
+      _bodyCache = _bodyPath(w, h);
+      _bodyCacheSize = s;
+    }
+    return _bodyCache!;
+  }
+
+  @override
+  void onRemove() {
+    _contentPic?.dispose();
+    _contentPic = null;
+    _packagePic?.dispose();
+    _packagePic = null;
+    super.onRemove();
   }
 
   Path _bodyPath(double w, double h) {
@@ -477,15 +625,22 @@ class JarComponent extends PositionComponent with TapCallbacks, DragCallbacks {
     required double liftAmount,
   }) {
     final fade = (1 - liftAmount / (h * 0.3)).clamp(0.35, 1.0);
+    final oval = Rect.fromCenter(
+      center: Offset(w / 2, h + 2),
+      width: w * 1.05 * fade,
+      height: w * 0.3 * fade,
+    );
     canvas.drawOval(
-      Rect.fromCenter(
-        center: Offset(w / 2, h + 2),
-        width: w * 0.95 * fade,
-        height: w * 0.22 * fade,
-      ),
+      oval,
       Paint()
-        ..color = Color.fromRGBO(0, 0, 0, 0.45 * fade)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
+        ..shader = RadialGradient(
+          colors: [
+            Color.fromRGBO(0, 0, 0, 0.5 * fade),
+            Color.fromRGBO(0, 0, 0, 0.28 * fade),
+            const Color(0x00000000),
+          ],
+          stops: const [0, 0.55, 1],
+        ).createShader(oval),
     );
   }
 
@@ -503,6 +658,9 @@ class JarComponent extends PositionComponent with TapCallbacks, DragCallbacks {
   }
 
   void _drawGlassBack(Canvas canvas, Path body, double w, double h) {
+    // Neutral reading zone: the same opaque interior in every chapter, so
+    // spice colours are always judged against one backing.
+    canvas.drawPath(body, Paint()..color = GameConfig.jarInterior);
     canvas.drawPath(
       body,
       Paint()
@@ -650,12 +808,13 @@ class JarComponent extends PositionComponent with TapCallbacks, DragCallbacks {
           '?',
           base,
           segRect,
-          color: const Color(0xCCFFE082),
+          color: GameConfig.hiddenGlyphColor,
         );
-        // Thin divider so stacked hidden layers read as separate.
+        // Light divider so stacked hidden layers read as separate and stand
+        // out from the empty interior.
         canvas.drawRect(
-          Rect.fromLTRB(left, top, right, top + 1),
-          Paint()..color = const Color(0x55000000),
+          Rect.fromLTRB(left, top, right, top + 1.2),
+          Paint()..color = const Color(0x66FFFFFF),
         );
       } else if (colorBlindMode) {
         _paintSymbol(canvas, spice.symbol, base, segRect);
@@ -703,6 +862,30 @@ class JarComponent extends PositionComponent with TapCallbacks, DragCallbacks {
       ),
       Paint()..color = const Color(0x40FFFFFF),
     );
+  }
+
+  /// Five-layer jars: a second neck band and one tick per layer on the
+  /// right side, identical in every chapter.
+  void _drawTallMarks(Canvas canvas, double w, double h) {
+    if (_jar.capacity < 5) return;
+    final band = Paint()
+      ..color = const Color(0xB3FFFFFF)
+      ..strokeWidth = 1.6
+      ..strokeCap = StrokeCap.round;
+    final bandY = _rimH + h * 0.022;
+    canvas.drawLine(
+      Offset(w / 2 - _neckHalf + 1.5, bandY),
+      Offset(w / 2 + _neckHalf - 1.5, bandY),
+      band,
+    );
+    final tick = Paint()
+      ..color = const Color(0x99FFFFFF)
+      ..strokeWidth = 1.4
+      ..strokeCap = StrokeCap.round;
+    for (var k = 0; k < _jar.capacity; k++) {
+      final y = _fillBottom - (k + 0.5) * _layerH;
+      canvas.drawLine(Offset(w * 0.86, y), Offset(w * 0.95, y), tick);
+    }
   }
 
   /// Padlock in the jar's key colour; glass dimmed and chained while locked.
@@ -907,6 +1090,157 @@ class JarComponent extends PositionComponent with TapCallbacks, DragCallbacks {
     _drawStar(canvas, Offset(lid.right - 5, lid.top + 3), 4.5, glint);
   }
 
+  /// Drops a color-matched spice parcel from the top of the screen onto this
+  /// jar's shelf slot. Once it lands, the parcel stays until the color is
+  /// poured out again.
+  void _drawPackage(Canvas canvas, double w, double h) {
+    if (!_jar.isComplete) return;
+    final fall = Curves.bounceOut.transform(_packT.clamp(0.0, 1.0));
+    final dropStart = h * 0.05 - _home.y;
+    final dropY = dropStart * (1 - fall);
+    final spice = GameConfig.spiceById(_jar.layers.first);
+
+    // Keep a soft, growing shadow at the parcel's destination while it falls.
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: Offset(w / 2, h * 0.97),
+        width: w * (0.5 + 0.4 * fall),
+        height: w * 0.18,
+      ),
+      Paint()
+        ..color = const Color(0x55000000).withValues(alpha: 0.34 * fall)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
+    );
+
+    canvas.save();
+    canvas.translate(0, dropY);
+
+    final bag = Path()
+      ..moveTo(w * 0.28, h * 0.2)
+      ..lineTo(w * 0.72, h * 0.2)
+      ..cubicTo(w * 0.75, h * 0.3, w * 0.9, h * 0.31, w * 0.91, h * 0.4)
+      ..lineTo(w * 0.94, h * 0.84)
+      ..quadraticBezierTo(w * 0.5, h * 0.96, w * 0.06, h * 0.84)
+      ..lineTo(w * 0.09, h * 0.4)
+      ..cubicTo(w * 0.1, h * 0.31, w * 0.25, h * 0.3, w * 0.28, h * 0.2)
+      ..close();
+    canvas.drawPath(
+      bag.shift(Offset(0, h * 0.018)),
+      Paint()
+        ..color = const Color(0x55000000).withValues(alpha: 0.35)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
+    );
+    canvas.drawPath(
+      bag,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: [
+            Color.lerp(spice.color, Colors.white, 0.08)!,
+            Color.lerp(spice.color, const Color(0xFFFFF2D9), 0.28)!,
+            Color.lerp(spice.color, Colors.black, 0.1)!,
+          ],
+        ).createShader(Rect.fromLTWH(w * 0.06, h * 0.2, w * 0.88, h * 0.76)),
+    );
+    canvas.drawPath(
+      bag,
+      Paint()
+        ..color = const Color(0xBFFFFFFF)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = max(1.2, w * 0.035),
+    );
+
+    // Rolled paper top and its seal.
+    final fold = Path()
+      ..moveTo(w * 0.27, h * 0.23)
+      ..quadraticBezierTo(w * 0.5, h * 0.3, w * 0.73, h * 0.23)
+      ..lineTo(w * 0.69, h * 0.08)
+      ..quadraticBezierTo(w * 0.5, h * 0.13, w * 0.31, h * 0.08)
+      ..close();
+    canvas.drawPath(
+      fold,
+      Paint()..color = Color.lerp(spice.color, Colors.white, 0.48)!,
+    );
+    canvas.drawLine(
+      Offset(w * 0.3, h * 0.23),
+      Offset(w * 0.7, h * 0.23),
+      Paint()
+        ..color = const Color(0xAA3E2715)
+        ..strokeWidth = max(1.0, w * 0.035)
+        ..strokeCap = StrokeCap.round,
+    );
+
+    // Subtle creases make the parcel feel like a filled paper sack.
+    final seam = Paint()
+      ..color = const Color(0x553E2715)
+      ..strokeWidth = max(0.8, w * 0.018)
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(
+      Offset(w * 0.15, h * 0.42),
+      Offset(w * 0.19, h * 0.79),
+      seam,
+    );
+    canvas.drawLine(
+      Offset(w * 0.85, h * 0.42),
+      Offset(w * 0.81, h * 0.79),
+      seam,
+    );
+
+    final label = RRect.fromRectAndRadius(
+      Rect.fromLTRB(w * 0.25, h * 0.39, w * 0.75, h * 0.73),
+      Radius.circular(w * 0.08),
+    );
+    canvas.drawRRect(label, Paint()..color = const Color(0xEEFFF8E8));
+    final mark = TextPainter(
+      text: TextSpan(
+        text: spice.symbol,
+        style: TextStyle(
+          color: Color.lerp(spice.color, Colors.black, 0.3)!,
+          fontSize: h * 0.16,
+          fontWeight: FontWeight.w900,
+          height: 1,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout(maxWidth: w * 0.38);
+    mark.paint(
+      canvas,
+      Offset((w - mark.width) / 2, h * 0.43 + (h * 0.19 - mark.height) / 2),
+    );
+    final brand = TextPainter(
+      text: const TextSpan(
+        text: 'MASALA',
+        style: TextStyle(
+          color: Color(0xFF563C2D),
+          fontSize: 5,
+          fontWeight: FontWeight.w900,
+          letterSpacing: 0.7,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout(maxWidth: w * 0.44);
+    brand.paint(canvas, Offset((w - brand.width) / 2, h * 0.66));
+
+    // A few grains puff out at the point where the parcel lands.
+    final puff = (1 - ((_packT - 0.76).abs() / 0.18)).clamp(0.0, 1.0);
+    if (puff > 0) {
+      final grainPaint = Paint()
+        ..color = spice.color.withValues(alpha: 0.7 * puff);
+      for (var i = 0; i < 4; i++) {
+        final side = i.isEven ? -1.0 : 1.0;
+        final spread = w * (0.12 + 0.11 * puff);
+        canvas.drawCircle(
+          Offset(w * 0.5 + side * spread, h * 0.9 - (i % 2) * h * 0.04),
+          max(0.8, w * 0.025),
+          grainPaint,
+        );
+      }
+    }
+
+    canvas.restore();
+  }
+
   static void _drawStar(Canvas canvas, Offset c, double r, double a) {
     if (a <= 0.05) return;
     final p = Paint()..color = Color.fromRGBO(255, 255, 255, a);
@@ -973,6 +1307,8 @@ class JarComponent extends PositionComponent with TapCallbacks, DragCallbacks {
     returnHome();
   }
 
+  static final Map<(String, double, int), TextPainter> _symbolCache = {};
+
   static void _paintSymbol(
     Canvas canvas,
     String symbol,
@@ -982,19 +1318,26 @@ class JarComponent extends PositionComponent with TapCallbacks, DragCallbacks {
   }) {
     final fs = min(r.height * 0.55, r.width * 0.42);
     if (fs < 6) return;
-    final tp = TextPainter(
-      text: TextSpan(
-        text: symbol,
-        style: TextStyle(
-          color:
-              color ??
-              (base.computeLuminance() > 0.4 ? Colors.black87 : Colors.white),
-          fontSize: fs,
-          fontWeight: FontWeight.bold,
+    final ink =
+        color ??
+        (base.computeLuminance() > 0.4 ? Colors.black87 : Colors.white);
+    // Text layout is slow; reuse it while symbol, size and colour match.
+    final size = (fs * 2).roundToDouble() / 2;
+    final key = (symbol, size, ink.toARGB32());
+    final tp = _symbolCache[key] ??= () {
+      if (_symbolCache.length > 96) _symbolCache.clear();
+      return TextPainter(
+        text: TextSpan(
+          text: symbol,
+          style: TextStyle(
+            color: ink,
+            fontSize: size,
+            fontWeight: FontWeight.bold,
+          ),
         ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
+        textDirection: TextDirection.ltr,
+      )..layout();
+    }();
     tp.paint(
       canvas,
       Offset(

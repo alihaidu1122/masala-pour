@@ -22,19 +22,27 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Play'), findsOneWidget);
-    expect(find.text('Level Select'), findsOneWidget);
+    expect(find.text('Map'), findsWidgets);
+    expect(find.text('Spice Book'), findsOneWidget);
     expect(find.text('Settings'), findsOneWidget);
   });
 
-  testWidgets('Home can open Level Select and Settings', (tester) async {
+  testWidgets('Home can open the map, Spice Book and Settings', (tester) async {
     await _initSave();
     await tester.pumpWidget(const ProviderScope(child: MasalaSortApp()));
     await tester.pump(GameConfig.splashDuration);
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Level Select'));
+    await tester.tap(find.text('Map').last);
     await tester.pumpAndSettle();
-    expect(find.text('Select Level'), findsOneWidget);
+    expect(find.text('Spice Route'), findsOneWidget);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Spice Book'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 of 10 spices found'), findsOneWidget);
 
     await tester.pageBack();
     await tester.pumpAndSettle();
@@ -70,15 +78,66 @@ void main() {
     await tester.drag(find.byType(ListView), const Offset(0, -300));
     await tester.pumpAndSettle();
 
-    // Tap Privacy policy dialog
-    await tester.tap(find.text('Privacy policy'));
-    await tester.pumpAndSettle();
-    expect(find.text('Close'), findsOneWidget);
-    await tester.tap(find.text('Close'));
-    await tester.pumpAndSettle();
+    // Privacy policy opens the hosted page in the browser.
+    expect(find.text('Privacy policy'), findsOneWidget);
 
     // Privacy options opens UMP form when required (no local OK dialog).
     expect(find.text('Privacy options'), findsOneWidget);
+  });
+
+  testWidgets('Back on Home asks before quitting', (tester) async {
+    await _initSave();
+    await tester.pumpWidget(const ProviderScope(child: MasalaSortApp()));
+    await tester.pump(GameConfig.splashDuration);
+    await tester.pumpAndSettle();
+
+    // Android system back.
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Quit game?'), findsOneWidget);
+
+    await tester.tap(find.text('Keep playing'));
+    await tester.pumpAndSettle();
+    expect(find.text('Quit game?'), findsNothing);
+    expect(find.text('Play'), findsOneWidget);
+  });
+
+  testWidgets('Home Play shows Continue for a saved attempt', (tester) async {
+    await _initSave();
+    await SaveService.instance.saveGameJson({'v': 1, 'key': 'level:1'});
+    // Malformed snapshot: label stays plain.
+    await tester.pumpWidget(const ProviderScope(child: MasalaSortApp()));
+    await tester.pump(GameConfig.splashDuration);
+    await tester.pumpAndSettle();
+    expect(find.text('Continue level 1'), findsNothing);
+
+    await SaveService.instance.saveGameJson({
+      'v': 1,
+      'key': 'level:1',
+      'history': [
+        [
+          {
+            'c': 4,
+            'l': [0, 0],
+          },
+          {
+            'c': 4,
+            'l': [0, 0],
+          },
+          {'c': 4, 'l': []},
+        ],
+      ],
+      'moves': 1,
+      'undos': 3,
+      'extraJar': false,
+      'hidden': [0, 0, 0],
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('Continue level 1'), findsOneWidget);
+
+    await SaveService.instance.clearSavedGame();
+    await tester.pumpAndSettle();
+    expect(find.text('Continue level 1'), findsNothing);
   });
 
   test('GameConfig exposes 10 distinct spices', () {

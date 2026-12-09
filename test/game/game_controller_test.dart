@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:masala_sort/game/levels/adaptive_difficulty.dart';
+import 'package:masala_sort/config/game_config.dart';
 import 'package:masala_sort/game/controller/game_controller.dart';
 import 'package:masala_sort/game/levels/level.dart';
 import 'package:masala_sort/game/levels/level_repository.dart';
@@ -101,10 +103,13 @@ void main() {
     final pour2 = controller.handleTap(1);
     controller.applyAnimationComplete(pour2.from!, pour2.to!);
     controller.restart();
-    expect(container.read(gameControllerProvider).undosLeft, 3);
+    expect(
+      container.read(gameControllerProvider).undosLeft,
+      GameConfig.freeUndosPerLevel,
+    );
   });
 
-  test('hidden layers reveal when they reach the top and stay revealed', () {
+  test('hidden layers reveal at the top and hide again on undo', () {
     final c = ProviderContainer(
       overrides: [gameControllerProvider.overrideWith(() => GameController())],
     );
@@ -133,14 +138,111 @@ void main() {
     expect(s.hiddenAt(0), 1);
     expect(s.hiddenAt(1), 3);
 
-    // Undo puts the layers back but does not hide them again.
+    // Undo puts the layers back and hides them again: no free peeking.
     ctrl.undo();
     s = c.read(gameControllerProvider);
     expect(s.board!.jars[0].layers, [1, 1, 0, 0]);
-    expect(s.hiddenAt(0), 1);
+    expect(s.hiddenAt(0), 3);
 
     // Restart restores the level's hidden layers.
     ctrl.restart();
     expect(c.read(gameControllerProvider).hidden, [3, 3, 0]);
+  });
+
+  group('pour limit and customer orders', () {
+    const level = Level(
+      id: 30,
+      capacity: 4,
+      jars: [
+        [0, 0, 1, 1],
+        [1, 1, 0, 0],
+        [2, 2, 2],
+        [2],
+        [],
+      ],
+      par: 4,
+    );
+
+    ProviderContainer make() {
+      final c = ProviderContainer(
+        overrides: [
+          gameControllerProvider.overrideWith(() => GameController()),
+        ],
+      );
+      addTearDown(c.dispose);
+      return c;
+    }
+
+    test('running out of pours stops play until more are granted', () {
+      final c = make();
+      final ctrl = c.read(gameControllerProvider.notifier);
+      ctrl.loadLevelData(
+        level,
+        tuning: LevelTuning(
+          level: level,
+          tier: SkillTier.steady,
+          freeUndos: 2,
+          pourLimit: 2,
+        ),
+      );
+      ctrl.applyAnimationComplete(0, 4); // 1,1 -> empty jar
+      expect(c.read(gameControllerProvider).poursLeft, 1);
+      ctrl.applyAnimationComplete(1, 0); // 0,0 onto 0,0
+      var s = c.read(gameControllerProvider);
+      expect(s.poursUsed, 2);
+      expect(s.phase, GamePhase.outOfPours);
+      expect(ctrl.handleTap(0), TapResult.none);
+      expect(ctrl.undo(), isNull, reason: 'undo does not refund pours');
+
+      ctrl.grantPours(5);
+      s = c.read(gameControllerProvider);
+      expect(s.poursLeft, 5);
+      expect(s.phase, isNot(GamePhase.outOfPours));
+
+      ctrl.restart();
+      expect(c.read(gameControllerProvider).poursUsed, 0);
+    });
+
+    test('customer order is fulfilled when packed in order', () {
+      final c = make();
+      final ctrl = c.read(gameControllerProvider.notifier);
+      ctrl.loadLevelData(
+        level,
+        tuning: const LevelTuning(
+          level: level,
+          tier: SkillTier.steady,
+          freeUndos: 2,
+          order: CustomerOrder(wants: [2, 1], patience: 6),
+        ),
+      );
+      ctrl.applyAnimationComplete(3, 2); // packs 2
+      var s = c.read(gameControllerProvider);
+      expect(s.packed, [2]);
+      expect(s.orderStatus, OrderStatus.waiting);
+      ctrl.applyAnimationComplete(0, 4); // 1,1 -> empty jar
+      ctrl.applyAnimationComplete(1, 0); // 0,0 onto 0,0 -> packs 0
+      ctrl.applyAnimationComplete(1, 4); // 1,1 onto 1,1 -> packs 1
+      s = c.read(gameControllerProvider);
+      expect(s.packed, [2, 0, 1]);
+      expect(s.orderStatus, OrderStatus.fulfilled);
+    });
+
+    test('a wrong first spice makes the customer leave for good', () {
+      final c = make();
+      final ctrl = c.read(gameControllerProvider.notifier);
+      ctrl.loadLevelData(
+        level,
+        tuning: const LevelTuning(
+          level: level,
+          tier: SkillTier.steady,
+          freeUndos: 2,
+          order: CustomerOrder(wants: [1, 2], patience: 9),
+        ),
+      );
+      ctrl.applyAnimationComplete(3, 2); // packs 2 first
+      expect(c.read(gameControllerProvider).orderStatus, OrderStatus.left);
+      ctrl.undo();
+      expect(c.read(gameControllerProvider).orderStatus, OrderStatus.left);
+    });
   });
 }

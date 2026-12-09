@@ -136,19 +136,23 @@ class LevelGenSpec {
       colors -= 1;
     }
 
-    // Mystery layers.
+    // Introduce one special rule at a time, then revisit it on a predictable
+    // cadence. The older every-third-level schedule made hidden layers blend
+    // into the background and often stacked them with locks or tall jars.
+    // Chapter peaks get a stronger mystery variant as a mastery check.
     if (id == mysteryIntroLevel + 1) {
       intro = LevelIntro.mystery;
       hidden = HiddenMode.some;
       pick = BoardPick.easiest;
       colors = baseColors(id) - 1;
-    } else if (id > mysteryIntroLevel + 1) {
-      if (id >= 80 && id % 3 == 0) {
-        hidden = HiddenMode.all;
-      } else if (id % 3 == 0 ||
-          (id >= 60 && difficulty != LevelDifficulty.normal)) {
-        hidden = HiddenMode.some;
-      }
+    } else if (id >= 150 && id % 50 == 0) {
+      // Late chapter peaks combine tall jars with a lock, so don't add
+      // mystery layers to the same board.
+      hidden = HiddenMode.none;
+    } else if (id >= 75 && id % 50 == 25) {
+      hidden = HiddenMode.all;
+    } else if (id >= 30 && id % 12 == 6) {
+      hidden = HiddenMode.some;
     }
 
     // Taller jars (5 layers): more layers per colour, so one colour fewer.
@@ -165,7 +169,8 @@ class LevelGenSpec {
       colors -= 1;
     }
 
-    // Locked jars.
+    // Locked jars. Keep them separate from mystery levels so a level teaches
+    // one rule at a time; combinations are reserved for late chapter peaks.
     var locks = 0;
     if (id == lockedIntroLevel) {
       intro = LevelIntro.lockedJars;
@@ -174,8 +179,14 @@ class LevelGenSpec {
       hidden = HiddenMode.none;
       colors = baseColors(id) - 1;
     } else if (id > lockedIntroLevel && intro == null) {
-      if (id % 4 == 1 || difficulty == LevelDifficulty.superHard) locks = 1;
-      if (id >= 120 && id % 8 == 1) locks = 2;
+      final isMysteryLevel = hidden != HiddenMode.none;
+      final isTallJarLevel = capacity == 5;
+      final isMasteryPeak = id >= 150 && id % 50 == 0;
+      if (!isMysteryLevel && !isTallJarLevel && id % 12 == 9) locks = 1;
+      if (isMasteryPeak) locks = 1;
+      if (!isMysteryLevel && !isTallJarLevel && id >= 120 && id % 8 == 1) {
+        locks = 2;
+      }
     }
 
     return LevelGenSpec(

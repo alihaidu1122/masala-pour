@@ -11,6 +11,7 @@ abstract final class SoundFiles {
   static const String error = 'error.mp3';
   static const String complete = 'complete.mp3';
   static const String win = 'win.mp3';
+  static const String riser = 'riser.wav';
 
   static const List<String> allShortSounds = [
     tap,
@@ -19,6 +20,7 @@ abstract final class SoundFiles {
     error,
     complete,
     win,
+    riser,
   ];
 }
 
@@ -46,21 +48,41 @@ class SoundService {
 
   static bool _preloaded = false;
 
+  /// Reusable players per sound. Creating a new native player for every tap
+  /// and pour (what `FlameAudio.play` does) stalls slow Android phones
+  /// mid-animation; pooled players are created once and replayed.
+  static final Map<String, AudioPool> _pools = {};
+
   static Future<void> _defaultPlayHandler(
     String filename, {
     double volume = 1.0,
-  }) {
-    return FlameAudio.play(filename, volume: volume);
+  }) async {
+    final pool = _pools[filename];
+    if (pool != null) {
+      await pool.start(volume: volume);
+    } else {
+      await FlameAudio.play(filename, volume: volume);
+    }
   }
 
-  /// Preloads all short SFX files into Flame AudioCache.
+  /// Preloads all short SFX files and creates their player pools.
   Future<void> preload() async {
     if (_preloaded) return;
+    _preloaded = true;
     try {
       await FlameAudio.audioCache.loadAll(SoundFiles.allShortSounds);
-      _preloaded = true;
+      for (final file in SoundFiles.allShortSounds) {
+        // Taps and pours can overlap, so keep a few players for them.
+        final busy = file == SoundFiles.tap || file == SoundFiles.pour;
+        _pools[file] = await FlameAudio.createPool(
+          file,
+          minPlayers: busy ? 2 : 1,
+          maxPlayers: busy ? 4 : 2,
+        );
+      }
     } catch (_) {
-      // Audio loading may fail in test environments or unsupported devices.
+      // Audio loading may fail in test environments or unsupported devices;
+      // playback then falls back to one-off players.
     }
   }
 
@@ -91,6 +113,9 @@ class SoundService {
 
   /// Level victory.
   Future<void> playWin() => _play(SoundFiles.win, volume: 1.0);
+
+  /// Rising drumroll under the final, level-winning pour.
+  Future<void> playRiser() => _play(SoundFiles.riser, volume: 0.7);
 }
 
 /// Provides a [SoundService] instance synchronized with current user settings.

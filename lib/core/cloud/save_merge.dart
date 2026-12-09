@@ -21,8 +21,12 @@ abstract final class SaveMerge {
   static const _maxInts = {'games_played', 'total_moves', 'undos_used'};
 
   /// Per-session keys that should stay local.
+  /// The in-progress level (`saved_game*`) is per phone too: an older cloud
+  /// copy must never replace the board the player just left.
   static bool _localOnly(String key) =>
-      key.startsWith('restarts_') || key.startsWith('level_undos_');
+      key.startsWith('restarts_') ||
+      key.startsWith('level_undos_') ||
+      key.startsWith('saved_game');
 
   /// "Progress" used to decide which side is ahead.
   static (int, int) _rank(Map<String, Object> s) =>

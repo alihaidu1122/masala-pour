@@ -1,11 +1,11 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
 
 import '../../config/ads_config.dart';
 import '../analytics/analytics_service.dart';
+import '../monitoring/error_reporter.dart';
 import '../storage/save_service.dart';
 
 /// Purchase state for the Shop UI.
@@ -59,14 +59,22 @@ class PurchaseService extends Notifier<ShopPurchaseState> {
 
     _sub ??= InAppPurchase.instance.purchaseStream.listen(
       _onPurchaseUpdates,
-      onError: (Object e) => debugPrint('IAP stream error: $e'),
+      onError: (Object e, StackTrace st) {
+        ErrorReporter.recordNonFatal(e, st, reason: 'iap_stream_error');
+        ref.read(analyticsServiceProvider).iapError('stream');
+      },
     );
 
     final response = await InAppPurchase.instance.queryProductDetails({
       AdsConfig.removeAdsProductId,
     });
     if (response.error != null || response.productDetails.isEmpty) {
-      debugPrint('IAP product query failed: ${response.error}');
+      ErrorReporter.recordNonFatal(
+        response.error ?? Exception('empty_iap_products'),
+        StackTrace.current,
+        reason: 'iap_query_failed',
+      );
+      ref.read(analyticsServiceProvider).iapError('query');
       state = SaveService.instance.adsRemoved
           ? ShopPurchaseState.owned
           : ShopPurchaseState.unavailable;
@@ -112,6 +120,12 @@ class PurchaseService extends Notifier<ShopPurchaseState> {
           ref.read(analyticsServiceProvider).removeAdsPurchased();
           state = ShopPurchaseState.owned;
         case PurchaseStatus.error:
+          ErrorReporter.recordNonFatal(
+            purchase.error ?? Exception('iap_purchase_error'),
+            StackTrace.current,
+            reason: 'iap_purchase_error',
+          );
+          ref.read(analyticsServiceProvider).iapError('purchase');
           state = _product != null
               ? ShopPurchaseState.ready
               : ShopPurchaseState.unavailable;

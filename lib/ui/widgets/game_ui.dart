@@ -43,7 +43,7 @@ class GameBackground extends StatelessWidget {
             center: const Alignment(0, -0.25),
             radius: 0.9,
             colors: [
-              GameConfig.bgGlow.withValues(alpha: 0.55),
+              GameConfig.bgGlow.withValues(alpha: 0.38),
               GameConfig.bgGlow.withValues(alpha: 0),
             ],
           ),
@@ -315,6 +315,7 @@ class RoundIconButton extends StatelessWidget {
     this.size = 60,
     this.badge,
     this.badgeColor = const Color(0xFFE5483B),
+    this.badgeTextColor = Colors.white,
     this.label,
     this.tooltip,
   });
@@ -324,6 +325,9 @@ class RoundIconButton extends StatelessWidget {
   final double size;
   final String? badge;
   final Color badgeColor;
+
+  /// Text colour on the badge (dark on gold badges).
+  final Color badgeTextColor;
   final String? label;
   final String? tooltip;
 
@@ -390,8 +394,8 @@ class RoundIconButton extends StatelessWidget {
                         child: Text(
                           badge!,
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: Colors.white,
+                          style: TextStyle(
+                            color: badgeTextColor,
                             fontSize: 12,
                             fontWeight: FontWeight.w900,
                           ),

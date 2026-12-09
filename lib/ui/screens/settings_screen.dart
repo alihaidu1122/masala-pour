@@ -1,8 +1,12 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../config/game_config.dart';
 import '../../core/ads/ad_service.dart';
+import '../../core/monitoring/error_reporter.dart';
 import '../../core/settings/settings_controller.dart';
 import '../widgets/game_ui.dart';
 
@@ -10,6 +14,16 @@ import '../widgets/game_ui.dart';
 class SettingsScreen extends ConsumerWidget {
   /// Creates the settings screen.
   const SettingsScreen({super.key});
+
+  static final Future<PackageInfo> _packageInfo = PackageInfo.fromPlatform()
+      .catchError(
+        (Object _) => PackageInfo(
+          appName: GameConfig.appName,
+          packageName: '',
+          version: '',
+          buildNumber: '',
+        ),
+      );
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -27,95 +41,188 @@ class SettingsScreen extends ConsumerWidget {
           centerTitle: true,
         ),
         body: ListView(
-          padding: const EdgeInsets.symmetric(vertical: 8),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
           children: [
             _SectionHeader(title: 'Audio & Haptics', theme: theme),
-            SwitchListTile(
-              secondary: const Icon(Icons.volume_up_rounded),
-              title: const Text('Sound effects'),
-              value: settings.soundOn,
-              onChanged: notifier.setSound,
+            _SettingsCard(
+              children: [
+                SwitchListTile(
+                  secondary: const Icon(Icons.volume_up_rounded),
+                  title: const Text('Sound effects'),
+                  value: settings.soundOn,
+                  onChanged: notifier.setSound,
+                ),
+                SwitchListTile(
+                  secondary: const Icon(Icons.spa_rounded),
+                  title: const Text('Calm sounds'),
+                  subtitle: const Text('Rain, birds and night ambience'),
+                  value: settings.musicOn,
+                  onChanged: notifier.setMusic,
+                ),
+                SwitchListTile(
+                  secondary: const Icon(Icons.vibration_rounded),
+                  title: const Text('Vibration'),
+                  value: settings.vibrationOn,
+                  onChanged: notifier.setVibration,
+                ),
+              ],
             ),
-            SwitchListTile(
-              secondary: const Icon(Icons.music_note_rounded),
-              title: const Text('Music'),
-              value: settings.musicOn,
-              onChanged: notifier.setMusic,
-            ),
-            SwitchListTile(
-              secondary: const Icon(Icons.vibration_rounded),
-              title: const Text('Vibration'),
-              value: settings.vibrationOn,
-              onChanged: notifier.setVibration,
-            ),
-            const Divider(height: 24),
             _SectionHeader(title: 'Gameplay & Accessibility', theme: theme),
-            SwitchListTile(
-              secondary: const Icon(Icons.visibility_rounded),
-              title: const Text('Color-blind mode'),
-              value: settings.colorBlindMode,
-              onChanged: notifier.setColorBlind,
+            _SettingsCard(
+              children: [
+                SwitchListTile(
+                  secondary: const Icon(Icons.visibility_rounded),
+                  title: const Text('Color-blind mode'),
+                  value: settings.colorBlindMode,
+                  onChanged: notifier.setColorBlind,
+                ),
+                SwitchListTile(
+                  secondary: const Icon(Icons.speed_rounded),
+                  title: const Text('Fast animations'),
+                  value: settings.fastAnimations,
+                  onChanged: notifier.setFastAnimations,
+                ),
+              ],
             ),
-            SwitchListTile(
-              secondary: const Icon(Icons.speed_rounded),
-              title: const Text('Fast animations'),
-              value: settings.fastAnimations,
-              onChanged: notifier.setFastAnimations,
-            ),
-            const Divider(height: 24),
             _SectionHeader(title: 'About & Privacy', theme: theme),
-            ListTile(
-              leading: const Icon(Icons.privacy_tip_outlined),
-              title: const Text('Privacy policy'),
-              trailing: const Icon(Icons.open_in_new_rounded, size: 18),
-              onTap: () => _showPrivacyPolicy(context),
+            _SettingsCard(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.privacy_tip_outlined),
+                  title: const Text('Privacy policy'),
+                  trailing: const Icon(Icons.open_in_new_rounded, size: 18),
+                  onTap: () => _openUrl(context, GameConfig.privacyPolicyUrl),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.description_outlined),
+                  title: const Text('Terms of service'),
+                  trailing: const Icon(Icons.open_in_new_rounded, size: 18),
+                  onTap: () => _openUrl(context, GameConfig.termsOfServiceUrl),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.security_rounded),
+                  title: const Text('Privacy options'),
+                  subtitle: Text(
+                    consent.isPrivacyOptionsRequired
+                        ? 'Manage ad consent'
+                        : 'Available when required by your region',
+                  ),
+                  trailing: consent.isPrivacyOptionsRequired
+                      ? const Icon(Icons.chevron_right_rounded)
+                      : null,
+                  enabled: consent.isPrivacyOptionsRequired,
+                  onTap: () async {
+                    await consent.showPrivacyOptions();
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.info_outline_rounded),
+                  title: const Text('App version'),
+                  subtitle: FutureBuilder<PackageInfo>(
+                    future: _packageInfo,
+                    builder: (context, snap) {
+                      final info = snap.data;
+                      final version = info == null || info.version.isEmpty
+                          ? ''
+                          : '${info.version} (${info.buildNumber}) · ';
+                      return Text('$version${GameConfig.appName}');
+                    },
+                  ),
+                ),
+              ],
             ),
-            ListTile(
-              leading: const Icon(Icons.security_rounded),
-              title: const Text('Privacy options'),
-              subtitle: Text(
-                consent.isPrivacyOptionsRequired
-                    ? 'Manage ad consent'
-                    : 'Available when required by your region',
+            if (kDebugMode) ...[
+              _SectionHeader(title: 'Debug', theme: theme),
+              _SettingsCard(
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.bug_report_rounded),
+                    title: const Text('Test Crashlytics crash'),
+                    subtitle: const Text('Debug only — force a fatal crash'),
+                    onTap: () async {
+                      final ok = await showDialog<bool>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          title: const Text('Force crash?'),
+                          content: const Text(
+                            'This closes the app so Crashlytics can upload a '
+                            'test report. Use a real device / simulator build.',
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(ctx, false),
+                              child: const Text('Cancel'),
+                            ),
+                            FilledButton(
+                              onPressed: () => Navigator.pop(ctx, true),
+                              child: const Text('Crash'),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (ok == true) await ErrorReporter.testCrash();
+                    },
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.warning_amber_rounded),
+                    title: const Text('Test non-fatal error'),
+                    onTap: () {
+                      ErrorReporter.recordNonFatal(
+                        Exception('debug_non_fatal_test'),
+                        StackTrace.current,
+                        reason: 'debug_non_fatal_test',
+                      );
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Non-fatal test logged')),
+                      );
+                    },
+                  ),
+                ],
               ),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: () async {
-                await consent.showPrivacyOptions();
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.info_outline_rounded),
-              title: const Text('App version'),
-              subtitle: Text('1.0.0+1 · ${GameConfig.appName}'),
-            ),
+            ],
           ],
         ),
       ),
     );
   }
 
-  void _showPrivacyPolicy(BuildContext context) {
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Privacy Policy'),
-        content: const SingleChildScrollView(
-          child: Text(
-            '${GameConfig.appName} values your privacy.\n\n'
-            '• Progress and settings stay on device (SharedPreferences).\n'
-            '• AdMob may show interstitials / rewarded ads with UMP consent.\n'
-            '• Analytics / Crashlytics activate after Firebase setup '
-            '(see FIREBASE_SETUP.md).\n\n'
-            'Replace this text with your published privacy policy URL before release.',
-          ),
+  Future<void> _openUrl(BuildContext context, String url) async {
+    var ok = false;
+    try {
+      ok = await launchUrl(
+        Uri.parse(url),
+        mode: LaunchMode.externalApplication,
+      );
+    } catch (_) {
+      // No browser / platform channel failure: fall through to the message.
+    }
+    if (!ok && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not open the page. Please try again later.'),
         ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Close'),
-          ),
-        ],
+      );
+    }
+  }
+}
+
+/// Rounded translucent panel grouping one settings section, matching the
+/// in-game HUD panels.
+class _SettingsCard extends StatelessWidget {
+  const _SettingsCard({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: const Color(0x66210B38),
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: Colors.white.withValues(alpha: 0.14)),
       ),
+      child: Column(mainAxisSize: MainAxisSize.min, children: children),
     );
   }
 }
@@ -129,7 +236,7 @@ class _SectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      padding: const EdgeInsets.fromLTRB(8, 20, 8, 8),
       child: Text(
         title.toUpperCase(),
         style: theme.textTheme.labelMedium?.copyWith(

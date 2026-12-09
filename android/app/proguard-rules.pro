@@ -14,3 +14,9 @@
 # Google Play Billing (in_app_purchase).
 -keep class com.android.vending.billing.** { *; }
 -keep class com.android.billingclient.** { *; }
+
+# Firebase / Crashlytics.
+-keepattributes SourceFile,LineNumberTable
+-keep public class * extends java.lang.Exception
+-keep class com.google.firebase.** { *; }
+-dontwarn com.google.firebase.**

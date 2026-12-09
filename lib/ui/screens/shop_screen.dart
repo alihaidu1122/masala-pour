@@ -8,6 +8,7 @@ import '../widgets/coin_widgets.dart';
 import '../../core/rewards/wallet_provider.dart';
 import '../../core/rewards/reward_rules.dart';
 import '../../core/ads/ad_service.dart';
+import '../../core/analytics/analytics_service.dart';
 import '../../config/game_config.dart';
 
 /// Shop: coins, free coins for an optional video, and helper prices.
@@ -46,11 +47,51 @@ class ShopScreen extends ConsumerWidget {
 }
 
 /// Coin balance, free coins for an ad, and what coins buy.
-class _CoinsSection extends ConsumerWidget {
+class _CoinsSection extends ConsumerStatefulWidget {
   const _CoinsSection();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_CoinsSection> createState() => _CoinsSectionState();
+}
+
+class _CoinsSectionState extends ConsumerState<_CoinsSection> {
+  bool _busy = false;
+
+  Future<void> _watchForCoins() async {
+    if (_busy) return;
+    final ads = ref.read(adServiceProvider);
+    if (ads.isShowingRewarded) return;
+
+    setState(() => _busy = true);
+    final analytics = ref.read(analyticsServiceProvider);
+    try {
+      analytics.rewardedOffer(RewardedPlacement.freeCoins);
+      final ok = await ads.showRewarded(RewardedPlacement.freeCoins);
+      if (!mounted) return;
+      if (ok) {
+        analytics.rewardedWatched(RewardedPlacement.freeCoins);
+        // Grant configured amount once — only after earned-reward callback.
+        await ref
+            .read(walletProvider.notifier)
+            .add(RewardRules.freeCoinsAd, source: 'rewarded_ad');
+      } else {
+        analytics.rewardedFailed(
+          RewardedPlacement.freeCoins,
+          reason: 'not_completed',
+        );
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Ad not available, try again later')),
+        );
+        // Warm the coins slot for the next tap.
+        await ads.preloadRewarded(RewardedPlacement.freeCoins);
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final wallet = ref.watch(walletProvider);
     return GamePanel(
       padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
@@ -74,26 +115,13 @@ class _CoinsSection extends ConsumerWidget {
           const SizedBox(height: 14),
           CandyButton(
             label: 'Free coins',
-            subtitle: 'Watch ad · +${RewardRules.freeCoinsAd}',
+            subtitle: _busy
+                ? 'Loading…'
+                : 'Watch ad · +${RewardRules.freeCoinsAd}',
             color: CandyColor.blue,
             height: 58,
             icon: const AssetIcon(AssetPaths.play, size: 30),
-            onPressed: () async {
-              final ok = await ref
-                  .read(adServiceProvider)
-                  .showRewarded(RewardedPlacement.freeCoins);
-              if (ok) {
-                await ref
-                    .read(walletProvider.notifier)
-                    .add(RewardRules.freeCoinsAd);
-              } else if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Ad not available, try again later'),
-                  ),
-                );
-              }
-            },
+            onPressed: _busy ? null : _watchForCoins,
           ),
           const SizedBox(height: 14),
           const _PriceRow(

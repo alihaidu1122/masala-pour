@@ -5,7 +5,7 @@ import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 /// Google UMP consent flow (required for EU/UK before loading ads).
 ///
-/// Must not import `lib/game/`.
+/// Audience is 13+ (not child-directed). Must not import `lib/game/`.
 class ConsentService {
   /// Creates a consent service.
   ConsentService();
@@ -18,7 +18,8 @@ class ConsentService {
   /// Runs the UMP update + form (if required). Safe to call multiple times.
   Future<void> gatherConsent() async {
     final completer = Completer<void>();
-    final params = ConsentRequestParameters();
+    // Game targets 13+; do not tag as under age of consent.
+    final params = ConsentRequestParameters(tagForUnderAgeOfConsent: false);
 
     ConsentInformation.instance.requestConsentInfoUpdate(
       params,
