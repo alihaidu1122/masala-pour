@@ -10,7 +10,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../firebase/firebase_bootstrap.dart';
+import '../kitchen/kitchen_state.dart';
+import '../kitchen/kitchen_transactions.dart';
 import '../monitoring/error_reporter.dart';
+import '../storage/save_lock.dart';
 import '../storage/save_service.dart';
 import 'save_merge.dart';
 
@@ -67,24 +70,41 @@ class CloudSaveService with WidgetsBindingObserver {
 
   /// Merges a cloud save map into the local save. Returns true when the
   /// cloud was ahead.
+  ///
+  /// Runs inside the shared [SaveLock], so no coin change can slip in
+  /// between reading the local save and writing the merged one. When the
+  /// merge touches Dadi's Kitchen, its final coins and kitchen are first
+  /// written to the kitchen recovery file, so a crash mid-merge is finished
+  /// at the next launch instead of charging an ingredient twice.
   Future<bool> _mergeIn(Object? raw) async {
     if (raw is! Map) return false;
-    final save = SaveService.instance;
-    final local = save.exportSnapshot();
-    final cloud = <String, Object>{
-      for (final e in raw.entries)
-        if (e.value != null) '${e.key}': e.value as Object,
-    };
-    final merged = SaveMerge.merge(local, cloud);
-    final changed = {
-      for (final e in merged.entries)
-        if (!_same(local[e.key], e.value)) e.key: e.value,
-    };
-    if (changed.isNotEmpty) {
-      await save.importSnapshot(changed);
-      mergeCount.value++;
-    }
-    return SaveMerge.cloudIsAhead(local, cloud);
+    return SaveLock.run(() async {
+      final save = SaveService.instance;
+      final local = save.exportSnapshot();
+      final cloud = <String, Object>{
+        for (final e in raw.entries)
+          if (e.value != null) '${e.key}': e.value as Object,
+      };
+      final merged = SaveMerge.merge(local, cloud);
+      final changed = {
+        for (final e in merged.entries)
+          if (!_same(local[e.key], e.value)) e.key: e.value,
+      };
+      if (changed.isNotEmpty) {
+        final kitchen = merged[KitchenState.saveKey];
+        final journaled = kitchen is String && KitchenTransactions.isConfigured;
+        if (journaled) {
+          await KitchenTransactions.instance.beginMerge(
+            coins: (merged['coins'] as int?) ?? 0,
+            kitchen: kitchen,
+          );
+        }
+        await save.importSnapshot(changed);
+        if (journaled) await KitchenTransactions.instance.endMerge();
+        mergeCount.value++;
+      }
+      return SaveMerge.cloudIsAhead(local, cloud);
+    });
   }
 
   /// Whether cloud backup is running.

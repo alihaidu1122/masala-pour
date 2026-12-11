@@ -251,8 +251,7 @@ class SaveService {
   bool get hasRated => _p.getBool(_Keys.rated) ?? false;
 
   /// Whether the notification permission prompt has been shown.
-  bool get notificationsAsked =>
-      _p.getBool(_Keys.notificationsAsked) ?? false;
+  bool get notificationsAsked => _p.getBool(_Keys.notificationsAsked) ?? false;
 
   /// Remembers that the notification prompt was shown.
   Future<void> setNotificationsAsked() =>
@@ -380,6 +379,30 @@ class SaveService {
     await _p.setInt(_Keys.coins, value < 0 ? 0 : value);
     _changed();
   }
+
+  // ── Checked writes (Dadi's Kitchen) ───────────────────────────────────────
+
+  /// The saved kitchen JSON, or null.
+  String? get kitchenStateRaw => _p.getString('kitchen_state');
+
+  /// Writes the coin balance and reports whether the phone accepted it.
+  /// Unlike [setCoins], a failed write is reported instead of ignored.
+  Future<bool> writeCoinsChecked(int value) async {
+    final ok = await _p.setInt(_Keys.coins, value < 0 ? 0 : value);
+    _changed();
+    return ok;
+  }
+
+  /// Writes the kitchen JSON and reports whether the phone accepted it.
+  Future<bool> writeKitchenChecked(String json) async {
+    final ok = await _p.setString('kitchen_state', json);
+    _changed();
+    return ok;
+  }
+
+  /// Re-reads every value from the phone's storage, dropping anything that
+  /// only reached memory (used to confirm kitchen writes really landed).
+  Future<void> reloadFromDisk() => _p.reload();
 
   /// Date of the last claimed login reward, or null.
   DateTime? get loginLastClaim {

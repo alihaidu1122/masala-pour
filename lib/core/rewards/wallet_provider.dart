@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../analytics/analytics_service.dart';
 import '../cloud/cloud_save_service.dart';
 import '../storage/progress_provider.dart';
+import '../storage/save_lock.dart';
 import '../storage/save_service.dart';
 import 'reward_rules.dart';
 
@@ -60,15 +61,19 @@ class WalletNotifier extends Notifier<WalletState> {
   /// Adds [amount] coins.
   Future<void> add(int amount, {String source = 'game'}) async {
     if (amount <= 0) return;
-    await _svc.setCoins(_svc.coins + amount);
+    await SaveLock.run(() => _svc.setCoins(_svc.coins + amount));
     state = _snapshot();
     _analytics.coinsEarned(amount: amount, source: source);
   }
 
   /// Spends [amount] coins if the balance allows. Returns success.
   Future<bool> trySpend(int amount, {String sink = 'helper'}) async {
-    if (_svc.coins < amount) return false;
-    await _svc.setCoins(_svc.coins - amount);
+    final spent = await SaveLock.run(() async {
+      if (_svc.coins < amount) return false;
+      await _svc.setCoins(_svc.coins - amount);
+      return true;
+    });
+    if (!spent) return false;
     state = _snapshot();
     _analytics.coinsSpent(amount: amount, sink: sink);
     return true;
@@ -76,27 +81,36 @@ class WalletNotifier extends Notifier<WalletState> {
 
   /// Claims today's login reward. Returns the coins granted (0 if none).
   Future<int> claimLogin() async {
-    final status = RewardRules.loginStatus(
-      today: now(),
-      lastClaim: _svc.loginLastClaim,
-      lastDay: _svc.loginDay,
-    );
-    if (!status.canClaim) return 0;
-    final amount = RewardRules.loginRewards[status.day - 1];
-    await _svc.recordLoginClaim(now(), status.day);
-    await _svc.setCoins(_svc.coins + amount);
+    final claim = await SaveLock.run(() async {
+      final status = RewardRules.loginStatus(
+        today: now(),
+        lastClaim: _svc.loginLastClaim,
+        lastDay: _svc.loginDay,
+      );
+      if (!status.canClaim) return null;
+      final amount = RewardRules.loginRewards[status.day - 1];
+      await _svc.recordLoginClaim(now(), status.day);
+      await _svc.setCoins(_svc.coins + amount);
+      return (day: status.day, amount: amount);
+    });
+    if (claim == null) return 0;
+    final (:day, :amount) = claim;
     state = _snapshot();
-    _analytics.loginRewardClaimed(day: status.day, amount: amount);
+    _analytics.loginRewardClaimed(day: day, amount: amount);
     _analytics.coinsEarned(amount: amount, source: 'login');
     return amount;
   }
 
   /// Opens the chest for [chapterIndex] once. Returns coins (0 if opened).
   Future<int> claimChest(int chapterIndex) async {
-    if (_svc.chestsClaimed.contains(chapterIndex)) return 0;
-    final amount = RewardRules.chapterChestCoins(chapterIndex);
-    await _svc.markChestClaimed(chapterIndex);
-    await _svc.setCoins(_svc.coins + amount);
+    final amount = await SaveLock.run(() async {
+      if (_svc.chestsClaimed.contains(chapterIndex)) return 0;
+      final amount = RewardRules.chapterChestCoins(chapterIndex);
+      await _svc.markChestClaimed(chapterIndex);
+      await _svc.setCoins(_svc.coins + amount);
+      return amount;
+    });
+    if (amount == 0) return 0;
     state = _snapshot();
     _analytics.chapterChestClaimed(chapter: chapterIndex, amount: amount);
     _analytics.coinsEarned(amount: amount, source: 'chapter_chest');
@@ -109,9 +123,13 @@ class WalletNotifier extends Notifier<WalletState> {
     String dateKey, {
     int amount = RewardRules.dailyChallengeCoins,
   }) async {
-    if (_svc.dailyCoinsPaid(dateKey)) return 0;
-    await _svc.markDailyCoinsPaid(dateKey);
-    await _svc.setCoins(_svc.coins + amount);
+    final paid = await SaveLock.run(() async {
+      if (_svc.dailyCoinsPaid(dateKey)) return false;
+      await _svc.markDailyCoinsPaid(dateKey);
+      await _svc.setCoins(_svc.coins + amount);
+      return true;
+    });
+    if (!paid) return 0;
     state = _snapshot();
     _analytics.coinsEarned(amount: amount, source: 'daily_challenge');
     return amount;

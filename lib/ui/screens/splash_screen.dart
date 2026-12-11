@@ -4,6 +4,7 @@ import '../../app.dart';
 import '../../config/asset_paths.dart';
 import '../../config/game_config.dart';
 import '../widgets/game_ui.dart';
+import 'kitchen_preview_screen.dart';
 
 /// Brief branded splash that routes to [AppRoutes.home].
 class SplashScreen extends StatefulWidget {
@@ -31,6 +32,11 @@ class _SplashScreenState extends State<SplashScreen>
       if (GameConfig.promoAutoplay) debugPrint('PROMO level=$promo');
       if (promo != null) {
         Navigator.of(context).pushNamed(AppRoutes.game, arguments: promo);
+      }
+      if (GameConfig.kitchenPreview) {
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => const KitchenPreviewScreen()),
+        );
       }
     });
   }

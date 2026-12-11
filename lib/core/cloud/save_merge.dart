@@ -1,5 +1,8 @@
 import 'dart:convert';
 
+import '../kitchen/kitchen_merge.dart';
+import '../kitchen/kitchen_state.dart';
+
 /// Merges a cloud backup with the phone's local save, keeping the best of
 /// both so a reinstall never loses progress (pure Dart, unit-tested).
 abstract final class SaveMerge {
@@ -82,6 +85,19 @@ abstract final class SaveMerge {
 
     final stars = _mergeStars(local[_stars], cloud[_stars]);
     if (stars != null) out[_stars] = stars;
+
+    // Dadi's Kitchen: combine purchases, and charge the winner's balance once
+    // for anything it hasn't paid for (see KitchenMerge).
+    const kitchenKey = KitchenState.saveKey;
+    if (local.containsKey(kitchenKey) || cloud.containsKey(kitchenKey)) {
+      final (kitchen, coins) = KitchenMerge.merge(
+        winner: KitchenState.decode(ahead[kitchenKey]),
+        loser: KitchenState.decode(behind[kitchenKey]),
+        winnerCoins: (out[_coins] as int?) ?? 0,
+      );
+      out[kitchenKey] = kitchen.encode();
+      out[_coins] = coins;
+    }
 
     // Login streak follows the most recent claim.
     final lClaim = DateTime.tryParse('${local[_loginClaim] ?? ''}');

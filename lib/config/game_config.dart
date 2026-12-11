@@ -1,4 +1,5 @@
 import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 /// Central theme, branding, and spice-color definitions for Masala Sort.
@@ -26,6 +27,13 @@ class GameConfig {
   /// Promo recordings only: `--dart-define=MASALA_AUTOPLAY=true` makes the
   /// game play each level's best solution by itself. Off in store builds.
   static const bool promoAutoplay = bool.fromEnvironment('MASALA_AUTOPLAY');
+
+  /// Opens the Dadi's Kitchen art-prototype screen after the splash.
+  /// Development only: off unless built with
+  /// --dart-define=MASALA_KITCHEN_PREVIEW=true.
+  static const bool kitchenPreview = bool.fromEnvironment(
+    'MASALA_KITCHEN_PREVIEW',
+  );
 
   /// With [promoAutoplay], the level to open straight after the splash, from
   /// the `MASALA_PROMO_LEVEL` launch environment variable.
