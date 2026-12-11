@@ -12,7 +12,20 @@ class SettingsModel {
     this.vibrationOn = true,
     this.colorBlindMode = false,
     this.fastAnimations = false,
+    this.mysteryLayers = true,
+    this.timedLevels = true,
+    this.notifications = true,
   });
+
+  /// Whether the game may send reminders and news notifications.
+  final bool notifications;
+
+  /// Whether some levels have a countdown clock. Off plays them untimed.
+  final bool timedLevels;
+
+  /// Whether some levels start with hidden "?" layers. Off plays every
+  /// level with all colours showing.
+  final bool mysteryLayers;
 
   /// Whether sound effects (SFX) are enabled.
   final bool soundOn;
@@ -36,6 +49,9 @@ class SettingsModel {
     bool? vibrationOn,
     bool? colorBlindMode,
     bool? fastAnimations,
+    bool? mysteryLayers,
+    bool? timedLevels,
+    bool? notifications,
   }) {
     return SettingsModel(
       soundOn: soundOn ?? this.soundOn,
@@ -43,6 +59,9 @@ class SettingsModel {
       vibrationOn: vibrationOn ?? this.vibrationOn,
       colorBlindMode: colorBlindMode ?? this.colorBlindMode,
       fastAnimations: fastAnimations ?? this.fastAnimations,
+      mysteryLayers: mysteryLayers ?? this.mysteryLayers,
+      timedLevels: timedLevels ?? this.timedLevels,
+      notifications: notifications ?? this.notifications,
     );
   }
 
@@ -55,7 +74,10 @@ class SettingsModel {
           musicOn == other.musicOn &&
           vibrationOn == other.vibrationOn &&
           colorBlindMode == other.colorBlindMode &&
-          fastAnimations == other.fastAnimations;
+          fastAnimations == other.fastAnimations &&
+          mysteryLayers == other.mysteryLayers &&
+          timedLevels == other.timedLevels &&
+          notifications == other.notifications;
 
   @override
   int get hashCode => Object.hash(
@@ -64,10 +86,15 @@ class SettingsModel {
     vibrationOn,
     colorBlindMode,
     fastAnimations,
+    mysteryLayers,
+    timedLevels,
+    notifications,
   );
 
   @override
   String toString() =>
       'SettingsModel(sound: $soundOn, music: $musicOn, vib: $vibrationOn, '
-      'colorBlind: $colorBlindMode, fastAnim: $fastAnimations)';
+      'colorBlind: $colorBlindMode, fastAnim: $fastAnimations, '
+      'mystery: $mysteryLayers, timed: $timedLevels, '
+      'notifications: $notifications)';
 }

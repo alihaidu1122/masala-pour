@@ -136,13 +136,13 @@ class Level {
   };
 
   /// Copy with some fields replaced.
-  Level copyWith({int? id}) => Level(
+  Level copyWith({int? id, List<int>? hidden}) => Level(
     id: id ?? this.id,
     capacity: capacity,
     jars: jars,
     par: par,
     difficulty: difficulty,
-    hidden: hidden,
+    hidden: hidden ?? this.hidden,
     locks: locks,
     intro: intro,
   );

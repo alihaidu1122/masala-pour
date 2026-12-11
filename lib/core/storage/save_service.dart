@@ -25,12 +25,19 @@ abstract final class _Keys {
   static const String dailyCoinsDates = 'daily_coins_dates';
   static const String savedGame = 'saved_game';
   static const String skillHistory = 'skill_history';
+  static const String accountPrompts = 'account_prompt_levels';
+  static const String ratePrompts = 'rate_prompt_levels';
+  static const String rated = 'has_rated';
 
   // Settings
   static const String soundOn = 'setting_sound_on';
   static const String musicOn = 'setting_music_on';
   static const String vibrationOn = 'setting_vibration_on';
   static const String colorBlindMode = 'setting_color_blind';
+  static const String mysteryLayers = 'setting_mystery_layers';
+  static const String timedLevels = 'setting_timed_levels';
+  static const String notifications = 'setting_notifications';
+  static const String notificationsAsked = 'notifications_asked';
   static const String fastAnimations = 'setting_fast_animations';
 }
 
@@ -216,6 +223,43 @@ class SaveService {
     _changed();
   }
 
+  /// Levels after which the "save your progress" reminder was shown.
+  Set<int> get accountPromptLevels => {
+    for (final s in _p.getStringList(_Keys.accountPrompts) ?? const <String>[])
+      ?int.tryParse(s),
+  };
+
+  /// Records that the reminder was shown after [level].
+  Future<void> markAccountPrompt(int level) async {
+    final list = {...accountPromptLevels, level}.map((e) => '$e').toList();
+    await _p.setStringList(_Keys.accountPrompts, list);
+  }
+
+  /// Levels after which the "Enjoying Masala Pour?" card was shown.
+  Set<int> get ratePromptLevels => {
+    for (final s in _p.getStringList(_Keys.ratePrompts) ?? const <String>[])
+      ?int.tryParse(s),
+  };
+
+  /// Records that the rating card was shown after [level].
+  Future<void> markRatePrompt(int level) async {
+    final list = {...ratePromptLevels, level}.map((e) => '$e').toList();
+    await _p.setStringList(_Keys.ratePrompts, list);
+  }
+
+  /// Whether the player chose to rate the game (we then stop asking).
+  bool get hasRated => _p.getBool(_Keys.rated) ?? false;
+
+  /// Whether the notification permission prompt has been shown.
+  bool get notificationsAsked =>
+      _p.getBool(_Keys.notificationsAsked) ?? false;
+
+  /// Remembers that the notification prompt was shown.
+  Future<void> setNotificationsAsked() =>
+      _p.setBool(_Keys.notificationsAsked, true);
+
+  Future<void> markRated() => _p.setBool(_Keys.rated, true);
+
   // ── In-progress level (resume) ─────────────────────────────────────────────
 
   /// The in-progress level snapshot (see `SavedGame`) for the campaign or
@@ -264,6 +308,9 @@ class SaveService {
       vibrationOn: _p.getBool(_Keys.vibrationOn) ?? true,
       colorBlindMode: _p.getBool(_Keys.colorBlindMode) ?? false,
       fastAnimations: _p.getBool(_Keys.fastAnimations) ?? false,
+      mysteryLayers: _p.getBool(_Keys.mysteryLayers) ?? true,
+      timedLevels: _p.getBool(_Keys.timedLevels) ?? true,
+      notifications: _p.getBool(_Keys.notifications) ?? true,
     );
   }
 
@@ -278,6 +325,10 @@ class SaveService {
     await _p.setBool(_Keys.colorBlindMode, settings.colorBlindMode);
     _changed();
     await _p.setBool(_Keys.fastAnimations, settings.fastAnimations);
+    _changed();
+    await _p.setBool(_Keys.mysteryLayers, settings.mysteryLayers);
+    await _p.setBool(_Keys.timedLevels, settings.timedLevels);
+    await _p.setBool(_Keys.notifications, settings.notifications);
     _changed();
   }
 

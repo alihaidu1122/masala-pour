@@ -28,7 +28,7 @@ void main() {
     expect(() => game.syncBoard(level.toBoardState()), returnsNormally);
   });
 
-  test('aurora shows one ribbon per packed spice', () {
+  test('stream carries leaves for each packed spice', () {
     final c = ProviderContainer();
     addTearDown(c.dispose);
     final game = SortGame(
@@ -38,6 +38,6 @@ void main() {
     );
     game.onGameResize(Vector2(400, 800));
     game.syncBoard(level.toBoardState());
-    expect(game.aurora.ribbonCount, 2);
+    expect(game.river.ribbonCount, 2);
   });
 }

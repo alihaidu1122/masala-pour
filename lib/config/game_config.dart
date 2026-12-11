@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 
 /// Central theme, branding, and spice-color definitions for Masala Sort.
@@ -21,6 +22,27 @@ class GameConfig {
   /// Off by default; test builds can pass
   /// `--dart-define=MASALA_UNLOCK_ALL=true` to jump to any chapter.
   static const bool unlockAllLevels = bool.fromEnvironment('MASALA_UNLOCK_ALL');
+
+  /// Promo recordings only: `--dart-define=MASALA_AUTOPLAY=true` makes the
+  /// game play each level's best solution by itself. Off in store builds.
+  static const bool promoAutoplay = bool.fromEnvironment('MASALA_AUTOPLAY');
+
+  /// With [promoAutoplay], the level to open straight after the splash, from
+  /// the `MASALA_PROMO_LEVEL` launch environment variable.
+  static int? get promoLevel {
+    if (!promoAutoplay) return null;
+    const built = int.fromEnvironment('MASALA_PROMO_LEVEL');
+    if (built > 0) return built;
+    return int.tryParse(Platform.environment['MASALA_PROMO_LEVEL'] ?? '');
+  }
+
+  /// With [promoAutoplay], milliseconds between pours (`MASALA_PROMO_GAP`).
+  static int get promoGap {
+    if (!promoAutoplay) return 1000;
+    const built = int.fromEnvironment('MASALA_PROMO_GAP');
+    if (built > 0) return built;
+    return int.tryParse(Platform.environment['MASALA_PROMO_GAP'] ?? '') ?? 1000;
+  }
 
   /// Total campaign levels.
   static const int totalLevels = 300;

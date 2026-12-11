@@ -23,6 +23,8 @@ import 'save_merge.dart';
 ///   the key because it changes after a reinstall.
 /// - Nothing is uploaded until the backup has been checked once, so a fresh
 ///   install can never overwrite a player's cloud progress.
+/// - When the player signs in with Google or Apple ([AccountService]), the
+///   save is also kept at `accounts/{uid}`, so it follows them to any phone.
 class CloudSaveService with WidgetsBindingObserver {
   CloudSaveService._();
 
@@ -35,6 +37,55 @@ class CloudSaveService with WidgetsBindingObserver {
   DocumentReference<Map<String, dynamic>>? _doc;
   bool _restoreChecked = false;
   Timer? _debounce;
+
+  /// Goes up each time a cloud save changed the local save, so screens that
+  /// already read the save (coins, level) can refresh. This happens when the
+  /// backup arrives after the start-up wait, or after signing in.
+  final ValueNotifier<int> mergeCount = ValueNotifier(0);
+
+  /// The signed-in account's backup, or null while anonymous.
+  DocumentReference<Map<String, dynamic>>? get _accountDoc {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null || user.isAnonymous) return null;
+    return FirebaseFirestore.instance.collection('accounts').doc(user.uid);
+  }
+
+  /// After signing in: merges the account's backup into this phone (best of
+  /// both) and uploads the result to the account and the phone backup.
+  Future<void> syncAccount() async {
+    final doc = _accountDoc;
+    if (doc == null) return;
+    try {
+      final snap = await doc.get(const GetOptions(source: Source.server));
+      await _mergeIn(snap.data()?['save']);
+    } catch (e, st) {
+      ErrorReporter.recordNonFatal(e, st, reason: 'account_restore_failed');
+    }
+    _restoreChecked = true;
+    await uploadNow();
+  }
+
+  /// Merges a cloud save map into the local save. Returns true when the
+  /// cloud was ahead.
+  Future<bool> _mergeIn(Object? raw) async {
+    if (raw is! Map) return false;
+    final save = SaveService.instance;
+    final local = save.exportSnapshot();
+    final cloud = <String, Object>{
+      for (final e in raw.entries)
+        if (e.value != null) '${e.key}': e.value as Object,
+    };
+    final merged = SaveMerge.merge(local, cloud);
+    final changed = {
+      for (final e in merged.entries)
+        if (!_same(local[e.key], e.value)) e.key: e.value,
+    };
+    if (changed.isNotEmpty) {
+      await save.importSnapshot(changed);
+      mergeCount.value++;
+    }
+    return SaveMerge.cloudIsAhead(local, cloud);
+  }
 
   /// Whether cloud backup is running.
   bool get isActive => _doc != null && _restoreChecked;
@@ -84,26 +135,19 @@ class CloudSaveService with WidgetsBindingObserver {
     try {
       final snap = await doc.get(const GetOptions(source: Source.server));
       _restoreChecked = true;
-      final save = SaveService.instance;
-      final local = save.exportSnapshot();
-      final raw = snap.data()?['save'];
-      if (raw is! Map) {
-        // No backup yet: upload this phone's progress.
-        unawaited(uploadNow());
-        return false;
+      var ahead = await _mergeIn(snap.data()?['save']);
+      // Signed in: the account's backup may be ahead (another phone).
+      final account = _accountDoc;
+      if (account != null) {
+        try {
+          final a = await account.get(const GetOptions(source: Source.server));
+          ahead = await _mergeIn(a.data()?['save']) || ahead;
+        } catch (e, st) {
+          ErrorReporter.recordNonFatal(e, st, reason: 'account_restore_failed');
+        }
       }
-      final cloud = <String, Object>{
-        for (final e in raw.entries)
-          if (e.value != null) '${e.key}': e.value as Object,
-      };
-      final merged = SaveMerge.merge(local, cloud);
-      final changed = {
-        for (final e in merged.entries)
-          if (!_same(local[e.key], e.value)) e.key: e.value,
-      };
-      if (changed.isNotEmpty) await save.importSnapshot(changed);
       unawaited(uploadNow());
-      return SaveMerge.cloudIsAhead(local, cloud);
+      return ahead;
     } catch (e, st) {
       ErrorReporter.recordNonFatal(e, st, reason: 'cloud_restore_failed');
       // Allow offline play; mark restore checked so local progress can upload later.
@@ -138,14 +182,17 @@ class CloudSaveService with WidgetsBindingObserver {
               !e.key.startsWith('saved_game'))
             e.key: e.value,
       };
-      await doc.set({
+      final data = {
         'save': snapshot,
         'level': save.currentLevel,
         'coins': save.coins,
         'platform': Platform.isIOS ? 'ios' : 'android',
         'uid': FirebaseAuth.instance.currentUser?.uid,
         'updatedAt': FieldValue.serverTimestamp(),
-      });
+      };
+      await doc.set(data);
+      final account = _accountDoc;
+      if (account != null) await account.set(data);
     } catch (e, st) {
       ErrorReporter.recordNonFatal(e, st, reason: 'cloud_upload_failed');
     }

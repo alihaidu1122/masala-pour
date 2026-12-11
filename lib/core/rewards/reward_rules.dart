@@ -48,7 +48,7 @@ abstract final class RewardRules {
   static int chapterChestCoins(int chapterIndex) => 100 + 25 * chapterIndex;
 
   /// Price of one extra jar.
-  static const int extraJarPrice = 120;
+  static const int extraJarPrice = 250;
 
   /// Price of three more undos.
   static const int undoPackPrice = 60;
@@ -58,6 +58,12 @@ abstract final class RewardRules {
 
   /// Price of five more pours when a HARD level's limit runs out.
   static const int extraPoursPrice = 40;
+
+  /// Coins for one hint (the game makes the next correct pour).
+  static const int hintPrice = 30;
+
+  /// Coins for +30 seconds when the clock runs out on a timed level.
+  static const int extraTimePrice = 40;
 
   /// Bonus for a customer order packed in time.
   static const int customerOrderCoins = 15;

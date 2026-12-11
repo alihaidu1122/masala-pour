@@ -25,12 +25,14 @@ class GameHud extends StatelessWidget {
     required this.onRestart,
     required this.onAddJar,
     required this.onSettings,
+    this.onHint,
     this.onHome,
     this.difficulty = LevelDifficulty.normal,
     this.compact = false,
     this.packageColors = const [],
     this.packedColors = const {},
     this.poursLeft,
+    this.secondsLeft,
     this.order,
     this.orderStatus = OrderStatus.waiting,
     this.orderPoursLeft,
@@ -39,6 +41,9 @@ class GameHud extends StatelessWidget {
 
   /// Pours left on a HARD level with a limit; null when unlimited.
   final int? poursLeft;
+
+  /// Seconds left on a timed level; null when there is no clock.
+  final int? secondsLeft;
 
   /// Customer order on this level, if any.
   final CustomerOrder? order;
@@ -83,6 +88,9 @@ class GameHud extends StatelessWidget {
   final VoidCallback onRestart;
   final VoidCallback onAddJar;
   final VoidCallback onSettings;
+
+  /// Makes one correct pour (paid); null disables the button.
+  final VoidCallback? onHint;
   final VoidCallback? onHome;
 
   /// Difficulty of the current level (colours the banner, adds a badge).
@@ -131,7 +139,9 @@ class GameHud extends StatelessWidget {
                       DifficultyBadge(difficulty),
                     ],
                     SizedBox(height: compact ? 4 : 6),
-                    if (poursLeft != null)
+                    if (secondsLeft != null)
+                      TimerChip(secondsLeft: secondsLeft!)
+                    else if (poursLeft != null)
                       PoursChip(poursLeft: poursLeft!)
                     else
                       _MovesChip(moveCount: moveCount, par: par),
@@ -212,6 +222,20 @@ class GameHud extends StatelessWidget {
                 onPressed: onRestart,
                 size: compact ? 46 : 54,
                 child: AssetIcon(AssetPaths.restart, size: compact ? 30 : 36),
+              ),
+              RoundIconButton(
+                tooltip: 'Hint',
+                label: 'Hint',
+                badge: 'AD',
+                badgeColor: const Color(0xFF2C8BF0),
+                onPressed: onHint,
+                size: compact ? 46 : 54,
+                child: AssetIcon(
+                  AssetPaths.hint,
+                  size: compact ? 30 : 36,
+                  fallback: Icons.lightbulb_rounded,
+                  fallbackColor: const Color(0xFFFFE066),
+                ),
               ),
               RoundIconButton(
                 tooltip: '+1 Jar',
@@ -455,6 +479,99 @@ class _MovesChip extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// "1:05" style clock text.
+String formatClock(int seconds) {
+  final s = seconds < 0 ? 0 : seconds;
+  return '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
+}
+
+/// Clock on a timed level: calm, orange under 20 s, red and pulsing under
+/// 10 s.
+class TimerChip extends StatefulWidget {
+  /// Creates the chip.
+  const TimerChip({super.key, required this.secondsLeft});
+
+  final int secondsLeft;
+
+  @override
+  State<TimerChip> createState() => _TimerChipState();
+}
+
+class _TimerChipState extends State<TimerChip>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 500),
+  );
+
+  @override
+  void didUpdateWidget(TimerChip old) {
+    super.didUpdateWidget(old);
+    final urgent = widget.secondsLeft <= 10 && widget.secondsLeft > 0;
+    if (urgent && !_pulse.isAnimating) {
+      _pulse.repeat(reverse: true);
+    } else if (!urgent && _pulse.isAnimating) {
+      _pulse
+        ..stop()
+        ..value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final n = widget.secondsLeft;
+    final Color fill;
+    final Color edge;
+    if (n <= 10) {
+      fill = const Color(0xFFE5483B);
+      edge = const Color(0xFFFFB3AA);
+    } else if (n <= 20) {
+      fill = const Color(0xFFFF8F1F);
+      edge = const Color(0xFFFFD39B);
+    } else {
+      fill = const Color(0xFF2A6FDB);
+      edge = const Color(0xFF9ED8FF);
+    }
+    return ScaleTransition(
+      scale: Tween(
+        begin: 1.0,
+        end: 1.1,
+      ).animate(CurvedAnimation(parent: _pulse, curve: Curves.easeInOut)),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 250),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+        decoration: BoxDecoration(
+          color: fill,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: edge, width: 1.5),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.timer_rounded, size: 16, color: Colors.white),
+            const SizedBox(width: 5),
+            Text(
+              formatClock(n),
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 15,
+                fontWeight: FontWeight.w900,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

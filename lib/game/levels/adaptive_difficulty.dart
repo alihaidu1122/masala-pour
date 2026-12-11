@@ -200,6 +200,7 @@ class LevelTuning {
     required this.tier,
     required this.freeUndos,
     this.pourLimit,
+    this.timeLimit,
     this.spareJar = false,
     this.order,
   });
@@ -216,6 +217,9 @@ class LevelTuning {
   /// Max pours on HARD levels, or null for unlimited.
   final int? pourLimit;
 
+  /// Seconds to finish a timed level, or null for no clock.
+  final int? timeLimit;
+
   /// Whether a spare empty jar was added to help after repeated tries.
   final bool spareJar;
 
@@ -225,6 +229,27 @@ class LevelTuning {
   /// Plain tuning: no changes (Daily Challenge, tutorials).
   factory LevelTuning.plain(Level level) =>
       LevelTuning(level: level, tier: SkillTier.steady, freeUndos: 2);
+
+  /// The same tuning with every layer showing (Mystery layers off).
+  LevelTuning withoutHidden() => LevelTuning(
+    level: level.hasHidden ? level.copyWith(hidden: const []) : level,
+    tier: tier,
+    freeUndos: freeUndos,
+    pourLimit: pourLimit,
+    timeLimit: timeLimit,
+    spareJar: spareJar,
+    order: order,
+  );
+
+  /// The same tuning without a clock (Timed levels off).
+  LevelTuning withoutTimer() => LevelTuning(
+    level: level,
+    tier: tier,
+    freeUndos: freeUndos,
+    pourLimit: pourLimit,
+    spareJar: spareJar,
+    order: order,
+  );
 }
 
 /// Adjusts campaign levels to the player within their planned difficulty.
@@ -240,6 +265,12 @@ abstract final class AdaptiveDifficulty {
 
   /// Level where hidden layers are taught; adjustments start after it.
   static const int hiddenFrom = 22;
+
+  /// First level that can be timed.
+  static const int timedFrom = 14;
+
+  /// Seconds offered when the clock runs out.
+  static const int extraSeconds = 30;
 
   /// Extra pours offered when the limit runs out.
   static const int extraPours = 5;
@@ -290,9 +321,39 @@ abstract final class AdaptiveDifficulty {
       tier: tier,
       freeUndos: tier == SkillTier.struggling ? 3 : 2,
       pourLimit: limit,
+      timeLimit: order == null ? timeLimitFor(level, tier, attempts) : null,
       spareJar: spare,
       order: order,
     );
+  }
+
+  /// Whether level [id] of [difficulty] is a timed level: every 4th normal
+  /// level from [timedFrom], skipping customer-order levels (every 3rd).
+  /// Used by the map too, so it only looks at the number and difficulty.
+  static bool isTimedId(int id, LevelDifficulty difficulty) =>
+      id >= timedFrom &&
+      id % 4 == 2 &&
+      id % 3 != 0 &&
+      difficulty == LevelDifficulty.normal;
+
+  /// Whether [base] is played against the clock (never with a pour limit,
+  /// order or mechanic intro).
+  static bool isTimedLevel(Level base) =>
+      isTimedId(base.id, base.difficulty) && base.intro == null && base.par > 0;
+
+  /// Seconds for a timed level: a few seconds per par pour for the player's
+  /// tier, a head start, and more time on each retry. Rounded to 5 s.
+  static int? timeLimitFor(Level level, SkillTier tier, int attempts) {
+    if (!isTimedLevel(level)) return null;
+    final perPour = switch (tier) {
+      SkillTier.expert => 3.5,
+      SkillTier.skilled => 4.5,
+      SkillTier.steady => 5.5,
+      SkillTier.struggling => 7.0,
+    };
+    final mystery = level.hasHidden ? 1.15 : 1.0;
+    final raw = level.par * perPour * mystery + 15 + min(attempts, 4) * 10;
+    return ((raw / 5).ceil() * 5).clamp(30, 300);
   }
 
   static _Hidden _hiddenFor(

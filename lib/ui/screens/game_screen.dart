@@ -14,6 +14,8 @@ import '../../core/analytics/analytics_service.dart';
 import '../../core/audio/ambience_service.dart';
 import '../../core/audio/sound_service.dart';
 import '../../core/haptics/haptics_service.dart';
+import '../../core/cloud/account_service.dart';
+import '../../core/rating/rating_service.dart';
 import '../../core/settings/settings_controller.dart';
 import '../../core/settings/settings_model.dart';
 import '../../core/storage/progress_provider.dart';
@@ -25,7 +27,9 @@ import '../../game/levels/adaptive_difficulty.dart';
 import '../../game/levels/daily_challenge.dart';
 import '../../game/levels/spice_book.dart';
 import '../../game/levels/level.dart';
+import '../../game/levels/level_generator_core.dart';
 import '../../game/logic/jar.dart';
+import '../../game/solver/solver.dart';
 import '../widgets/dialogs.dart';
 import '../widgets/spice_package.dart';
 import '../widgets/hud.dart';
@@ -67,18 +71,29 @@ class _GameScreenState extends ConsumerState<GameScreen> {
   bool _attemptStuck = false;
   int _attemptHelpers = 0;
   bool _outOfPoursShown = false;
+  bool _outOfTimeShown = false;
+
+  /// Counts the clock down on timed levels.
+  Timer? _clock;
+  bool _appVisible = true;
 
   SkillProfile get _profile =>
       SkillProfile.fromJson(SaveService.instance.loadSkillHistoryJson());
 
   /// Rules for this try: adapted to the player on campaign levels.
   LevelTuning _tuningFor(Level base, {int? attempts}) {
-    if (widget.isDaily) return LevelTuning.plain(base);
-    return AdaptiveDifficulty.tune(
-      base,
-      tier: _profile.tier,
-      attempts: attempts ?? SaveService.instance.restartCount(widget.level),
-    );
+    final tuning = widget.isDaily
+        ? LevelTuning.plain(base)
+        : AdaptiveDifficulty.tune(
+            base,
+            tier: _profile.tier,
+            attempts:
+                attempts ?? SaveService.instance.restartCount(widget.level),
+          );
+    final settings = ref.read(settingsControllerProvider);
+    var out = settings.mysteryLayers ? tuning : tuning.withoutHidden();
+    if (!settings.timedLevels) out = out.withoutTimer();
+    return out;
   }
 
   /// The resume save waits until the pour animation is over: encoding the
@@ -106,10 +121,14 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     super.initState();
     _lifecycle = AppLifecycleListener(
       onHide: () {
+        _appVisible = false;
         _flushSave();
         _holdAmbience(true);
       },
-      onShow: () => _holdAmbience(false),
+      onShow: () {
+        _appVisible = true;
+        _holdAmbience(false);
+      },
       onPause: _flushSave,
       onDetach: _flushSave,
     );
@@ -117,6 +136,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     if (!widget.isDaily && widget.level == 1) {
       _showTutorial = true;
     }
+    _clock = Timer.periodic(const Duration(seconds: 1), (_) => _tickClock());
 
     final settings = ref.read(settingsControllerProvider);
     _game = SortGame(
@@ -173,6 +193,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
         ctrl.loadLevelData(level, tuning: tuning);
         _announceTuning(tuning);
         _announceNewSpice();
+        _startAutoplay();
         return;
       }
       ctrl.resumeLevel(level, saved, tuning: tuning);
@@ -208,6 +229,62 @@ class _GameScreenState extends ConsumerState<GameScreen> {
   }
 
   /// Tells the player when a try got a helping hand.
+  /// After milestone levels, asks anonymous players to sign in so their
+  /// progress is safe. Shown once per milestone.
+  /// Shows the "save your progress" reminder on its levels. Returns whether
+  /// it was shown.
+  Future<bool> _maybeRemindToSave() async {
+    final account = AccountService.instance;
+    final save = SaveService.instance;
+    if (!account.shouldRemind(widget.level, save.accountPromptLevels)) {
+      return false;
+    }
+    await save.markAccountPrompt(widget.level);
+    if (!mounted) return false;
+    final provider = await GameDialogs.showSaveProgress(
+      context,
+      level: widget.level,
+    );
+    if (provider == null || !mounted) return true;
+    final result = await account.signIn(provider);
+    if (!mounted || result == AccountResult.cancelled) return true;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(AccountService.messageFor(result))));
+    return true;
+  }
+
+  /// Asks happy players to rate the game on its levels. Returns whether the
+  /// card was shown.
+  Future<bool> _maybeAskToRate(int stars) async {
+    final rating = RatingService.instance;
+    if (!rating.shouldAskAfter(widget.level, stars)) return false;
+    await SaveService.instance.markRatePrompt(widget.level);
+    if (!mounted) return false;
+    final yes = await GameDialogs.showRateUs(context);
+    ref
+        .read(analyticsServiceProvider)
+        .ratePrompt(level: widget.level, accepted: yes);
+    if (yes) await rating.rate();
+    return true;
+  }
+
+  /// Warning shown under "Next Level" when the next one is a spike.
+  String? _nextBadge(int next) {
+    if (next < 10) return null;
+    if (next % 25 == 0) return 'SUPER HARD level ahead';
+    if (next % 5 == 0) return 'HARD level ahead';
+    final timedOn = ref.read(settingsControllerProvider).timedLevels;
+    if (timedOn &&
+        AdaptiveDifficulty.isTimedId(
+          next,
+          LevelGenSpec.forLevel(next).difficulty,
+        )) {
+      return 'TIMED level ahead';
+    }
+    return null;
+  }
+
   /// "New spice!" when this campaign level is the first to use a spice.
   void _announceNewSpice() {
     if (widget.isDaily || widget.level <= 1 || !mounted) return;
@@ -277,7 +354,8 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     }
     if (next.phase != GamePhase.playing &&
         next.phase != GamePhase.stuck &&
-        next.phase != GamePhase.outOfPours) {
+        next.phase != GamePhase.outOfPours &&
+        next.phase != GamePhase.outOfTime) {
       return;
     }
     final snap = ref.read(gameControllerProvider.notifier).snapshotFor(key);
@@ -304,6 +382,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
 
   @override
   void dispose() {
+    _clock?.cancel();
     _flushSave();
     _holdAmbience(false);
     unawaited(AmbienceService.instance.stop(owner: this));
@@ -462,6 +541,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     // Coins: full reward on the first clear, a little on replays; a chest
     // for finishing a chapter; a bonus for today's Daily Challenge.
     final wallet = ref.read(walletProvider.notifier);
+    final balanceBefore = ref.read(walletProvider).coins;
     final save = SaveService.instance;
     var coins = 0;
     var chestCoins = 0;
@@ -538,14 +618,20 @@ class _GameScreenState extends ConsumerState<GameScreen> {
       routeChest: routeChest,
       orderCoins: orderCoins,
       closeCall: closeCall,
-      onDoubleCoins: coins <= 0
+      balance: balanceBefore + coins + chestCoins + orderCoins,
+      onCoinTick: () {
+        ref.read(soundServiceProvider).playTap();
+        ref.read(hapticsServiceProvider).tap();
+      },
+      nextBadge: widget.isDaily ? null : _nextBadge(widget.level + 1),
+      onMultiplyCoins: coins <= 0
           ? null
-          : () async {
+          : (multiplier) async {
               final ok = await _watchRewarded(RewardedPlacement.doubleCoins);
               if (ok && mounted) {
                 ref
                     .read(walletProvider.notifier)
-                    .add(coins, source: 'double_coins');
+                    .add(coins * (multiplier - 1), source: 'multiply_coins');
               }
               return ok;
             },
@@ -555,14 +641,22 @@ class _GameScreenState extends ConsumerState<GameScreen> {
           Navigator.of(context).pop();
           return;
         }
-        AmbienceService.instance.hold();
-        final bool shown;
-        try {
-          shown = await ref
-              .read(adServiceProvider)
-              .maybeShowInterstitialAfterWin(completedLevelId: widget.level);
-        } finally {
-          AmbienceService.instance.release();
+        // At most one reminder per level (save first, then rate), and no
+        // interstitial ad straight after one of them.
+        var prompted = await _maybeRemindToSave();
+        if (!mounted) return;
+        if (!prompted) prompted = await _maybeAskToRate(state.stars ?? 1);
+        if (!mounted) return;
+        var shown = false;
+        if (!prompted) {
+          AmbienceService.instance.hold();
+          try {
+            shown = await ref
+                .read(adServiceProvider)
+                .maybeShowInterstitialAfterWin(completedLevelId: widget.level);
+          } finally {
+            AmbienceService.instance.release();
+          }
         }
         if (shown) {
           ref.read(analyticsServiceProvider).interstitialShown();
@@ -594,6 +688,56 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     ref
         .read(analyticsServiceProvider)
         .skillUpdate(tier: next.tier.name, rating: next.rating);
+  }
+
+  /// One second on a timed level. The clock waits while the app is hidden,
+  /// a dialog or the settings are open, or a mechanic intro is showing.
+  void _tickClock() {
+    if (!mounted || !_appVisible) return;
+    final s = ref.read(gameControllerProvider);
+    if (!s.isTimed || s.secondsLeft <= 0) return;
+    if (!(ModalRoute.of(context)?.isCurrent ?? false)) return;
+    if (s.level?.intro != null && !_introDismissed) return;
+    if (_showTutorial) return;
+    ref.read(gameControllerProvider.notifier).tickSecond();
+    final left = ref.read(gameControllerProvider).secondsLeft;
+    if (left > 0 && left <= 5) ref.read(hapticsServiceProvider).tap();
+  }
+
+  /// The clock ran out: offer more time or a fresh try.
+  void _onOutOfTime() {
+    if (_outOfTimeShown || !mounted) return;
+    _outOfTimeShown = true;
+    _attemptStuck = true;
+    ref.read(analyticsServiceProvider).levelStuck(widget.level);
+    ref.read(soundServiceProvider).playError();
+    GameDialogs.showOutOfTime(
+      context,
+      extra: AdaptiveDifficulty.extraSeconds,
+      price: RewardRules.extraTimePrice,
+      onMore: () async {
+        Navigator.of(context).pop();
+        final ok = await _getHelper(
+          placement: RewardedPlacement.extraTime,
+          title: '+${AdaptiveDifficulty.extraSeconds} Seconds',
+          description: 'More time to finish this level.',
+          asset: AssetPaths.skip,
+          price: RewardRules.extraTimePrice,
+        );
+        _outOfTimeShown = false;
+        if (ok && mounted) {
+          ref
+              .read(gameControllerProvider.notifier)
+              .grantTime(AdaptiveDifficulty.extraSeconds);
+        } else if (mounted) {
+          _onOutOfTime();
+        }
+      },
+      onRestart: () {
+        Navigator.of(context).pop();
+        _resetLevel();
+      },
+    );
   }
 
   /// The pour limit ran out: offer more pours or a fresh try.
@@ -689,6 +833,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     _winShown = false;
     _stuckShown = false;
     _outOfPoursShown = false;
+    _outOfTimeShown = false;
     unawaited(AmbienceService.instance.play(_mood, owner: this));
     final ctrl = ref.read(gameControllerProvider.notifier);
     final base = _base;
@@ -704,6 +849,36 @@ class _GameScreenState extends ConsumerState<GameScreen> {
       ref.read(analyticsServiceProvider).levelRestart(widget.level);
     }
     _startedAt = DateTime.now();
+    _startAutoplay();
+  }
+
+  // ── Autoplay (promo recordings only) ──────────────────────────────────────
+
+  int _autoplayRun = 0;
+
+  void _startAutoplay() {
+    if (!GameConfig.promoAutoplay) return;
+    final run = ++_autoplayRun;
+    unawaited(_runAutoplay(run));
+  }
+
+  Future<void> _runAutoplay(int run) async {
+    // Let the level banner show first.
+    await Future<void>.delayed(const Duration(milliseconds: 2400));
+    if (!mounted || run != _autoplayRun) return;
+    final board = ref.read(gameControllerProvider).board;
+    if (board == null) return;
+    final moves = const Solver(nodeLimit: 400000).solve(board).moves;
+    debugPrint('AUTOPLAY start ${moves.length} moves');
+    for (final m in moves) {
+      while (!_game.playMove(m.from, m.to)) {
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+        if (!mounted || run != _autoplayRun) return;
+      }
+      debugPrint('AUTOPLAY move ${m.from}>${m.to}');
+      await Future<void>.delayed(Duration(milliseconds: GameConfig.promoGap));
+      if (!mounted || run != _autoplayRun) return;
+    }
   }
 
   void _goToLevel(int id) {
@@ -760,6 +935,32 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     Navigator.of(context).pushNamed(AppRoutes.settings);
   }
 
+  /// Hint bulb: checks a winning pour exists first (so the player is never
+  /// charged for nothing), then makes that pour once paid for.
+  Future<void> _requestHint() async {
+    ref.read(soundServiceProvider).playTap();
+    final ctrl = ref.read(gameControllerProvider.notifier);
+    if (ctrl.hintMove() == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No winning pour from here. Try Undo or +1 Jar.'),
+        ),
+      );
+      return;
+    }
+    final ok = await _getHelper(
+      placement: RewardedPlacement.hint,
+      title: 'Hint',
+      description: 'We make the next correct pour for you.',
+      asset: AssetPaths.hint,
+      price: RewardRules.hintPrice,
+    );
+    if (!ok || !mounted) return;
+    // The board may have changed while the offer was open; ask again.
+    final move = ctrl.hintMove();
+    if (move != null) _game.playHint(move.from, move.to);
+  }
+
   Future<void> _requestExtraJar() async {
     ref.read(soundServiceProvider).playTap();
     final ok = await _getHelper(
@@ -797,6 +998,10 @@ class _GameScreenState extends ConsumerState<GameScreen> {
           prev?.phase != GamePhase.outOfPours) {
         WidgetsBinding.instance.addPostFrameCallback((_) => _onOutOfPours());
       }
+      if (next.phase == GamePhase.outOfTime &&
+          prev?.phase != GamePhase.outOfTime) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _onOutOfTime());
+      }
       if (prev?.board != next.board ||
           prev?.phase != next.phase ||
           prev?.moveCount != next.moveCount ||
@@ -811,11 +1016,14 @@ class _GameScreenState extends ConsumerState<GameScreen> {
 
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     _game.calmScene.enabled = !reduceMotion;
-    _game.aurora.animate = !reduceMotion;
+    _game.river.animate = !reduceMotion;
 
     ref.listen<SettingsModel>(settingsControllerProvider, (_, next) {
       AmbienceService.instance.setEnabled(next.musicOn);
       _game.calmScene.autoFlash = !next.musicOn;
+      if (!next.timedLevels) {
+        ref.read(gameControllerProvider.notifier).dropTimer();
+      }
       _game.applySettings(
         colorBlind: next.colorBlindMode,
         speed: next.fastAnimations ? 2.0 : 1.0,
@@ -857,12 +1065,14 @@ class _GameScreenState extends ConsumerState<GameScreen> {
                 onUndo: _doUndo,
                 onRestart: _resetLevel,
                 onAddJar: _requestExtraJar,
+                onHint: state.phase == GamePhase.playing ? _requestHint : null,
                 onSettings: _openSettings,
                 difficulty: state.level?.difficulty ?? LevelDifficulty.normal,
                 compact: compactHud,
                 packageColors: packageColors,
                 packedColors: packedColors,
                 poursLeft: state.poursLeft,
+                secondsLeft: state.isTimed ? state.secondsLeft : null,
                 order: state.order,
                 orderStatus: state.orderStatus,
                 orderPacked: state.packed,
@@ -882,6 +1092,15 @@ class _GameScreenState extends ConsumerState<GameScreen> {
               LevelStartBanner(
                 key: ValueKey('banner-${state.level!.id}'),
                 difficulty: state.level!.difficulty,
+              ),
+            if (state.isTimed &&
+                state.moveCount == 0 &&
+                state.phase != GamePhase.loading)
+              LevelStartBanner(
+                key: ValueKey('timed-${state.level?.id}-${state.timeLimit}'),
+                difficulty: LevelDifficulty.normal,
+                label: 'Beat the clock! ${formatClock(state.timeLimit!)}',
+                colors: const [Color(0xFF5EC8FF), Color(0xFF2A6FDB)],
               ),
             if (!widget.isDaily &&
                 widget.level > 1 &&

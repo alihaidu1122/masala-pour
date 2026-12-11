@@ -8,8 +8,10 @@ import '../../config/asset_paths.dart';
 import '../../config/game_config.dart';
 import '../../core/audio/sound_service.dart';
 import '../../core/haptics/haptics_service.dart';
+import '../../core/settings/settings_controller.dart';
 import '../../core/storage/progress_provider.dart';
 import '../../core/storage/save_service.dart';
+import '../../game/levels/adaptive_difficulty.dart';
 import '../../game/levels/level.dart';
 import '../../game/levels/level_generator_core.dart';
 import '../widgets/game_ui.dart';
@@ -356,7 +358,7 @@ class _ChapterCard extends StatelessWidget {
 }
 
 /// One stop on the road.
-class _Stop extends StatelessWidget {
+class _Stop extends ConsumerWidget {
   const _Stop({
     required this.level,
     required this.current,
@@ -372,13 +374,18 @@ class _Stop extends StatelessWidget {
   final void Function(int level) onOpen;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settingsTimed = ref.watch(
+      settingsControllerProvider.select((s) => s.timedLevels),
+    );
     final unlocked = GameConfig.unlockAllLevels || level <= current;
     final isCurrent = level == current;
     final difficulty = level <= 5
         ? LevelDifficulty.normal
         : LevelGenSpec.forLevel(level).difficulty;
     final hard = difficulty != LevelDifficulty.normal;
+    final timed =
+        settingsTimed && AdaptiveDifficulty.isTimedId(level, difficulty);
 
     final List<Color> fill;
     final Color edge;
@@ -432,6 +439,7 @@ class _Stop extends StatelessWidget {
       label:
           'Level $level'
           '${hard ? ', ${difficulty == LevelDifficulty.superHard ? 'super hard' : 'hard'}' : ''}'
+          '${timed ? ', timed' : ''}'
           '${unlocked ? '' : ', locked'}',
       child: Pressable(
         onTap: unlocked ? () => onOpen(level) : null,
@@ -448,6 +456,8 @@ class _Stop extends StatelessWidget {
                   superHard: difficulty == LevelDifficulty.superHard,
                 ),
               ),
+            if (timed)
+              const Positioned(top: -8, right: -6, child: _ClockMark()),
             if (unlocked && !isCurrent)
               Positioned(
                 top: size - 6,
@@ -470,6 +480,24 @@ class _Stop extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _ClockMark extends StatelessWidget {
+  const _ClockMark();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 24,
+      height: 24,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: const Color(0xFF2A6FDB),
+        border: Border.all(color: Colors.white, width: 1.5),
+      ),
+      child: const Icon(Icons.timer_rounded, color: Colors.white, size: 15),
     );
   }
 }

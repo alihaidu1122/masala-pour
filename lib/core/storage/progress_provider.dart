@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../cloud/cloud_save_service.dart';
 import 'save_service.dart';
 
 /// Provides the initialised [SaveService] singleton.
@@ -13,6 +14,11 @@ final saveServiceProvider = Provider<SaveService>((_) => SaveService.instance);
 class ProgressNotifier extends Notifier<ProgressState> {
   @override
   ProgressState build() {
+    // Refresh when a cloud save is merged in after this was built.
+    final cloud = CloudSaveService.instance.mergeCount;
+    void refresh() => ref.invalidateSelf();
+    cloud.addListener(refresh);
+    ref.onDispose(() => cloud.removeListener(refresh));
     final svc = ref.read(saveServiceProvider);
     return ProgressState(currentLevel: svc.currentLevel);
   }

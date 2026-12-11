@@ -1,7 +1,7 @@
 name: masala_sort
 description: Masala Pour — a spice-jar color puzzle game built with Flutter + Flame.
 publish_to: "none"
-version: 1.1.0+4
+version: 1.1.2+6
 
 environment:
   sdk: ^3.13.5
@@ -24,6 +24,11 @@ dependencies:
   firebase_crashlytics: ^6.1.0
   package_info_plus: ^10.2.2
   url_launcher: ^6.3.2
+  in_app_review: ^2.0.12
+  flutter_local_notifications: ^23.0.4
+  timezone: ^0.11.2
+  flutter_timezone: ^5.1.1
+  firebase_messaging: ^17.1.0
 
 dev_dependencies:
   flutter_test:

@@ -7,11 +7,12 @@ import '../settings/settings_controller.dart';
 abstract final class SoundFiles {
   static const String tap = 'tap.mp3';
   static const String click = 'click.mp3';
-  static const String pour = 'pour.mp3';
+  static const String pour = 'pour_spice.wav';
   static const String error = 'error.mp3';
   static const String complete = 'complete.mp3';
   static const String win = 'win.mp3';
   static const String riser = 'riser.wav';
+  static const String clink = 'clink.wav';
 
   static const List<String> allShortSounds = [
     tap,
@@ -21,6 +22,7 @@ abstract final class SoundFiles {
     complete,
     win,
     riser,
+    clink,
   ];
 }
 
@@ -73,7 +75,10 @@ class SoundService {
       await FlameAudio.audioCache.loadAll(SoundFiles.allShortSounds);
       for (final file in SoundFiles.allShortSounds) {
         // Taps and pours can overlap, so keep a few players for them.
-        final busy = file == SoundFiles.tap || file == SoundFiles.pour;
+        final busy =
+            file == SoundFiles.tap ||
+            file == SoundFiles.pour ||
+            file == SoundFiles.clink;
         _pools[file] = await FlameAudio.createPool(
           file,
           minPlayers: busy ? 2 : 1,
@@ -113,6 +118,11 @@ class SoundService {
 
   /// Level victory.
   Future<void> playWin() => _play(SoundFiles.win, volume: 1.0);
+
+  /// Glass jar set down on the shelf at level start. Later jars play a
+  /// little softer so a full shelf sounds like a row, not one loud hit.
+  Future<void> playClink({int index = 0}) =>
+      _play(SoundFiles.clink, volume: (0.55 - index * 0.04).clamp(0.25, 0.55));
 
   /// Rising drumroll under the final, level-winning pour.
   Future<void> playRiser() => _play(SoundFiles.riser, volume: 0.7);

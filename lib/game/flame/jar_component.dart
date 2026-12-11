@@ -156,6 +156,9 @@ class JarComponent extends PositionComponent with TapCallbacks, DragCallbacks {
   double _glow = 0; // 0..1 selection glow
 
   double _introDelay;
+
+  /// Called once when the drop-in animation sets the jar on the shelf.
+  void Function(int jarIndex)? onLanded;
   double _introT = 0; // 0..1 drop-in progress
 
   double _capT; // 0..1 lid drop progress
@@ -204,7 +207,9 @@ class JarComponent extends PositionComponent with TapCallbacks, DragCallbacks {
   double get _neckHalf => _w * 0.36;
   double get _shoulderY => _h * 0.16;
   double get _bottomY => _h * 0.985;
-  double get _fillTop => _h * 0.19;
+  // A full jar fills up into the neck, just under the rim, so it reads as
+  // full rather than leaving an empty band at the top.
+  double get _fillTop => _h * 0.095;
   double get _fillBottom => _h * 0.955;
   double get _layerH => (_fillBottom - _fillTop) / _jar.capacity;
 
@@ -363,7 +368,10 @@ class JarComponent extends PositionComponent with TapCallbacks, DragCallbacks {
       if (_introDelay > 0) {
         _introDelay -= dt;
       } else {
+        final before = _introT;
         _introT = (_introT + dt / 0.45).clamp(0.0, 1.0);
+        // The drop curve touches the shelf a little past halfway.
+        if (before < 0.55 && _introT >= 0.55) onLanded?.call(jarIndex);
       }
     }
 
@@ -496,22 +504,10 @@ class JarComponent extends PositionComponent with TapCallbacks, DragCallbacks {
       );
     }
 
-    final packageCover = _jar.isComplete
-        ? Curves.easeInOut.transform(((_packT - 0.18) / 0.58).clamp(0.0, 1.0))
-        : 0.0;
-    if (packageCover > 0) {
-      canvas.saveLayer(
-        Rect.fromLTWH(-w, -h, w * 3, h * 3),
-        Paint()..color = Colors.white.withValues(alpha: 1 - packageCover),
-      );
-    }
-
     final body = _body(w, h);
     _drawGlow(canvas, body);
-    // A finished parcel fully covers the jar: skip drawing what's hidden.
-    if (packageCover < 1) _drawContent(canvas, body, w, h);
-
-    if (packageCover > 0) canvas.restore();
+    // A finished jar keeps its shape: it is sealed and labelled on top.
+    _drawContent(canvas, body, w, h);
     if (_jar.isComplete && _packT >= 1) {
       final key = (_jar.layers.first, w, h);
       if (_packagePic == null || _packageKey != key) {
@@ -1047,198 +1043,333 @@ class JarComponent extends PositionComponent with TapCallbacks, DragCallbacks {
     final t = Curves.easeOutBack.transform(_capT.clamp(0.0, 1.0));
     final dropY = -(1 - t) * h * 0.35;
     final alpha = (_capT * 2.5).clamp(0.0, 1.0);
-    final lidH = _rimH * 2.1;
-    final lid = RRect.fromRectAndCorners(
+    final cx = w / 2;
+
+    // Royal lid: a gold ring on the rim, an onion dome and a finial.
+    final ringH = _rimH * 0.8;
+    final ring = RRect.fromRectAndRadius(
       Rect.fromLTWH(
-        w / 2 - _neckHalf - 4,
-        -lidH + _rimH * 0.9 + dropY,
+        cx - _neckHalf - 4,
+        _rimH * 0.95 - ringH + dropY,
         (_neckHalf + 4) * 2,
-        lidH,
+        ringH,
       ),
-      topLeft: Radius.circular(lidH * 0.45),
-      topRight: Radius.circular(lidH * 0.45),
-      bottomLeft: Radius.circular(lidH * 0.2),
-      bottomRight: Radius.circular(lidH * 0.2),
+      Radius.circular(ringH * 0.35),
     );
-    canvas.drawRRect(
-      lid,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            const Color(0xFFFFF6C8).withValues(alpha: alpha),
-            const Color(0xFFFFC93C).withValues(alpha: alpha),
-            const Color(0xFFB8860B).withValues(alpha: alpha),
-          ],
-        ).createShader(lid.outerRect),
-    );
-    // Lid ridges.
-    final ridge = Paint()
-      ..color = Color.fromRGBO(120, 80, 0, 0.35 * alpha)
+    final domeW = (_neckHalf + 1) * 2;
+    final domeH = _rimH * 1.8;
+    final base = ring.top + 0.5;
+    final l = cx - domeW / 2;
+    final r = cx + domeW / 2;
+    // Onion dome: bulges out a little, then rises to a point.
+    final dome = Path()
+      ..moveTo(l, base)
+      ..cubicTo(
+        l - domeW * 0.05,
+        base - domeH * 0.5,
+        cx - domeW * 0.3,
+        base - domeH * 0.78,
+        cx,
+        base - domeH,
+      )
+      ..cubicTo(
+        cx + domeW * 0.3,
+        base - domeH * 0.78,
+        r + domeW * 0.05,
+        base - domeH * 0.5,
+        r,
+        base,
+      )
+      ..close();
+    final domeRect = Rect.fromLTRB(l, base - domeH, r, base);
+    final edge = Paint()
+      ..color = Color.fromRGBO(122, 74, 0, 0.75 * alpha)
+      ..style = PaintingStyle.stroke
       ..strokeWidth = 1;
-    for (var i = 1; i < 6; i++) {
-      final x = lid.left + lid.width * i / 6;
-      canvas.drawLine(
-        Offset(x, lid.top + lidH * 0.35),
-        Offset(x, lid.bottom - 2),
-        ridge,
+
+    canvas.drawPath(dome, Paint()..shader = _gold(domeRect, alpha));
+    // Filigree: a band around the dome with drop-shaped petals under it.
+    final bandY = base - domeH * 0.42;
+    final filigree = Paint()
+      ..color = Color.fromRGBO(140, 90, 10, 0.7 * alpha)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.9;
+    canvas.drawArc(
+      Rect.fromCenter(
+        center: Offset(cx, bandY + domeH * 0.12),
+        width: domeW * 0.86,
+        height: domeH * 0.36,
+      ),
+      pi * 1.05,
+      pi * 0.9,
+      false,
+      filigree,
+    );
+    for (final f in const [-0.28, 0.28]) {
+      final c = Offset(cx + domeW * f, base - domeH * 0.2);
+      canvas.drawPath(_petal(c, domeW * 0.09, domeH * 0.28), filigree);
+    }
+    canvas.drawPath(dome, edge);
+    _drawGem(canvas, Offset(cx, base - domeH * 0.24), domeW * 0.085, alpha);
+
+    // Finial on top.
+    final knobR = max(2.0, domeW * 0.075);
+    final knob = Offset(cx, base - domeH - knobR * 0.55);
+    canvas.drawCircle(
+      knob,
+      knobR,
+      Paint()
+        ..shader = _gold(Rect.fromCircle(center: knob, radius: knobR), alpha),
+    );
+    canvas.drawCircle(knob, knobR, edge);
+    canvas.drawCircle(
+      knob - Offset(0, knobR * 1.35),
+      knobR * 0.45,
+      Paint()..color = Color.fromRGBO(255, 214, 90, alpha),
+    );
+
+    // Ring in front of the dome's foot.
+    canvas.drawRRect(ring, Paint()..shader = _gold(ring.outerRect, alpha));
+    canvas.drawRRect(ring, edge);
+    final dots = Paint()..color = Color.fromRGBO(150, 95, 10, 0.55 * alpha);
+    for (var i = 1; i < 8; i++) {
+      canvas.drawCircle(
+        Offset(ring.left + ring.width * i / 8, ring.center.dy),
+        max(0.7, ringH * 0.13),
+        dots,
       );
     }
+
     // Sparkle glint.
     final glint = (sin(_time * 3 + jarIndex) * 0.5 + 0.5) * alpha;
-    _drawStar(canvas, Offset(lid.right - 5, lid.top + 3), 4.5, glint);
+    _drawStar(
+      canvas,
+      Offset(r - domeW * 0.18, base - domeH * 0.72),
+      4.5,
+      glint,
+    );
   }
 
-  /// Drops a color-matched spice parcel from the top of the screen onto this
-  /// jar's shelf slot. Once it lands, the parcel stays until the color is
-  /// poured out again.
-  void _drawPackage(Canvas canvas, double w, double h) {
-    if (!_jar.isComplete) return;
-    final fall = Curves.bounceOut.transform(_packT.clamp(0.0, 1.0));
-    final dropStart = h * 0.05 - _home.y;
-    final dropY = dropStart * (1 - fall);
-    final spice = GameConfig.spiceById(_jar.layers.first);
+  /// Polished gold, light at the top and warm at the bottom.
+  static Shader _gold(Rect rect, double alpha) => LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [
+      const Color(0xFFFFF4C2).withValues(alpha: alpha),
+      const Color(0xFFFFCF4A).withValues(alpha: alpha),
+      const Color(0xFFD9961A).withValues(alpha: alpha),
+      const Color(0xFF9A6408).withValues(alpha: alpha),
+    ],
+    stops: const [0, 0.35, 0.7, 1],
+  ).createShader(rect);
 
-    // Keep a soft, growing shadow at the parcel's destination while it falls.
-    canvas.drawOval(
-      Rect.fromCenter(
-        center: Offset(w / 2, h * 0.97),
-        width: w * (0.5 + 0.4 * fall),
-        height: w * 0.18,
-      ),
-      Paint()
-        ..color = const Color(0x55000000).withValues(alpha: 0.34 * fall)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
-    );
-
-    canvas.save();
-    canvas.translate(0, dropY);
-
-    final bag = Path()
-      ..moveTo(w * 0.28, h * 0.2)
-      ..lineTo(w * 0.72, h * 0.2)
-      ..cubicTo(w * 0.75, h * 0.3, w * 0.9, h * 0.31, w * 0.91, h * 0.4)
-      ..lineTo(w * 0.94, h * 0.84)
-      ..quadraticBezierTo(w * 0.5, h * 0.96, w * 0.06, h * 0.84)
-      ..lineTo(w * 0.09, h * 0.4)
-      ..cubicTo(w * 0.1, h * 0.31, w * 0.25, h * 0.3, w * 0.28, h * 0.2)
+  /// A small faceted ruby set in gold.
+  static void _drawGem(Canvas canvas, Offset c, double r, double alpha) {
+    if (r < 0.8 || alpha <= 0) return;
+    final gem = Path()
+      ..moveTo(c.dx, c.dy - r)
+      ..lineTo(c.dx + r * 0.8, c.dy)
+      ..lineTo(c.dx, c.dy + r)
+      ..lineTo(c.dx - r * 0.8, c.dy)
       ..close();
     canvas.drawPath(
-      bag.shift(Offset(0, h * 0.018)),
+      gem,
       Paint()
-        ..color = const Color(0x55000000).withValues(alpha: 0.35)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
+        ..color = Color.fromRGBO(255, 214, 90, alpha)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = max(0.8, r * 0.35),
     );
     canvas.drawPath(
-      bag,
+      gem,
       Paint()
         ..shader = LinearGradient(
-          begin: Alignment.centerLeft,
-          end: Alignment.centerRight,
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
           colors: [
-            Color.lerp(spice.color, Colors.white, 0.08)!,
-            Color.lerp(spice.color, const Color(0xFFFFF2D9), 0.28)!,
-            Color.lerp(spice.color, Colors.black, 0.1)!,
+            Color.fromRGBO(255, 120, 140, alpha),
+            Color.fromRGBO(200, 20, 60, alpha),
+            Color.fromRGBO(110, 0, 30, alpha),
           ],
-        ).createShader(Rect.fromLTWH(w * 0.06, h * 0.2, w * 0.88, h * 0.76)),
+        ).createShader(Rect.fromCircle(center: c, radius: r)),
     );
-    canvas.drawPath(
-      bag,
+    canvas.drawCircle(
+      c - Offset(r * 0.22, r * 0.3),
+      max(0.5, r * 0.18),
+      Paint()..color = Color.fromRGBO(255, 255, 255, 0.85 * alpha),
+    );
+  }
+
+  /// A drop-shaped petal hanging from [top].
+  static Path _petal(Offset top, double halfW, double height) => Path()
+    ..moveTo(top.dx, top.dy)
+    ..cubicTo(
+      top.dx + halfW * 1.6,
+      top.dy + height * 0.45,
+      top.dx + halfW * 0.3,
+      top.dy + height,
+      top.dx,
+      top.dy + height,
+    )
+    ..cubicTo(
+      top.dx - halfW * 0.3,
+      top.dy + height,
+      top.dx - halfW * 1.6,
+      top.dy + height * 0.45,
+      top.dx,
+      top.dy,
+    );
+
+  /// Seals a finished jar like a royal spice jar: a gold collar with drops
+  /// and a ruby at the neck, a gold-framed "MASALA" label and a jewelled gold
+  /// foot band. The jar keeps its normal shape.
+  void _drawPackage(Canvas canvas, double w, double h) {
+    if (!_jar.isComplete) return;
+    final t = _packT.clamp(0.0, 1.0);
+    if (t <= 0.15) return;
+    final spice = GameConfig.spiceById(_jar.layers.first);
+    final dark = Color.lerp(spice.color, Colors.black, 0.35)!;
+
+    // Gold collar around the neck, with hanging drops and a ruby.
+    final band = Curves.easeOut.transform(((t - 0.15) / 0.3).clamp(0.0, 1.0));
+    final bandY = _rimH + (_shoulderY - _rimH) * 0.45;
+    final bandW = (_neckHalf + 2.5) * 2 * band;
+    final bandH = max(3.0, h * 0.034);
+    final collar = RRect.fromRectAndRadius(
+      Rect.fromCenter(
+        center: Offset(w / 2, bandY),
+        width: bandW,
+        height: bandH,
+      ),
+      Radius.circular(bandH * 0.4),
+    );
+    final goldEdge = Paint()
+      ..color = const Color(0xBF7A4A00)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.8;
+    if (band > 0) {
+      if (band >= 1) {
+        // Drops hanging from the collar, like the filigree on a royal jar.
+        for (final f in const [-0.62, -0.31, 0.0, 0.31, 0.62]) {
+          final top = Offset(w / 2 + _neckHalf * f, collar.bottom - 0.5);
+          final drop = _petal(top, w * 0.035, h * 0.045);
+          canvas.drawPath(drop, Paint()..shader = _gold(drop.getBounds(), 1));
+          canvas.drawPath(drop, goldEdge);
+        }
+      }
+      canvas.drawRRect(collar, Paint()..shader = _gold(collar.outerRect, 1));
+      canvas.drawRRect(collar, goldEdge);
+      if (band >= 1) {
+        _drawGem(canvas, Offset(w / 2, bandY), bandH * 0.62, 1);
+      }
+    }
+
+    // Gold foot band with small gems, along the bottom of the glass.
+    final foot = Curves.easeOut.transform(((t - 0.25) / 0.3).clamp(0.0, 1.0));
+    if (foot > 0) {
+      final footRect = Rect.fromLTRB(
+        0,
+        _bottomY - h * 0.085,
+        w,
+        _bottomY - h * 0.045,
+      );
+      canvas.save();
+      canvas.clipPath(_body(w, h));
+      canvas.clipRect(
+        Rect.fromCenter(
+          center: footRect.center,
+          width: w * foot,
+          height: footRect.height + 2,
+        ),
+      );
+      canvas.drawRect(footRect, Paint()..shader = _gold(footRect, 1));
+      canvas.drawLine(footRect.topLeft, footRect.topRight, goldEdge);
+      canvas.drawLine(footRect.bottomLeft, footRect.bottomRight, goldEdge);
+      canvas.restore();
+      if (foot >= 1) {
+        for (final f in const [0.28, 0.5, 0.72]) {
+          _drawGem(
+            canvas,
+            Offset(w * f, footRect.center.dy),
+            footRect.height * (f == 0.5 ? 0.42 : 0.3),
+            1,
+          );
+        }
+      }
+    }
+
+    // Label sticker that pops onto the glass.
+    final pop = Curves.easeOutBack.transform(
+      ((t - 0.35) / 0.45).clamp(0.0, 1.0),
+    );
+    if (pop <= 0) return;
+    final top = _shoulderY + (_bottomY - _shoulderY) * 0.3;
+    final bottom = _shoulderY + (_bottomY - _shoulderY) * 0.66;
+    final rect = Rect.fromLTRB(w * 0.17, top, w * 0.83, bottom);
+    canvas.save();
+    canvas.translate(rect.center.dx, rect.center.dy);
+    canvas.scale(pop);
+    canvas.translate(-rect.center.dx, -rect.center.dy);
+    final label = RRect.fromRectAndRadius(rect, Radius.circular(w * 0.07));
+    canvas.drawRRect(
+      label.shift(Offset(0, h * 0.008)),
+      Paint()..color = const Color(0x33000000),
+    );
+    canvas.drawRRect(label, Paint()..color = const Color(0xF2FFF8E8));
+    // Gold frame, then a fine inner line in the spice's shade.
+    canvas.drawRRect(
+      label,
       Paint()
-        ..color = const Color(0xBFFFFFFF)
+        ..shader = _gold(rect, 1)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = max(1.2, w * 0.035),
+        ..strokeWidth = max(1.2, w * 0.03),
     );
-
-    // Rolled paper top and its seal.
-    final fold = Path()
-      ..moveTo(w * 0.27, h * 0.23)
-      ..quadraticBezierTo(w * 0.5, h * 0.3, w * 0.73, h * 0.23)
-      ..lineTo(w * 0.69, h * 0.08)
-      ..quadraticBezierTo(w * 0.5, h * 0.13, w * 0.31, h * 0.08)
-      ..close();
-    canvas.drawPath(
-      fold,
-      Paint()..color = Color.lerp(spice.color, Colors.white, 0.48)!,
-    );
-    canvas.drawLine(
-      Offset(w * 0.3, h * 0.23),
-      Offset(w * 0.7, h * 0.23),
+    canvas.drawRRect(
+      label.deflate(w * 0.045),
       Paint()
-        ..color = const Color(0xAA3E2715)
-        ..strokeWidth = max(1.0, w * 0.035)
-        ..strokeCap = StrokeCap.round,
+        ..color = dark.withValues(alpha: 0.5)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = max(0.6, w * 0.01),
     );
-
-    // Subtle creases make the parcel feel like a filled paper sack.
-    final seam = Paint()
-      ..color = const Color(0x553E2715)
-      ..strokeWidth = max(0.8, w * 0.018)
-      ..strokeCap = StrokeCap.round;
-    canvas.drawLine(
-      Offset(w * 0.15, h * 0.42),
-      Offset(w * 0.19, h * 0.79),
-      seam,
-    );
-    canvas.drawLine(
-      Offset(w * 0.85, h * 0.42),
-      Offset(w * 0.81, h * 0.79),
-      seam,
-    );
-
-    final label = RRect.fromRectAndRadius(
-      Rect.fromLTRB(w * 0.25, h * 0.39, w * 0.75, h * 0.73),
-      Radius.circular(w * 0.08),
-    );
-    canvas.drawRRect(label, Paint()..color = const Color(0xEEFFF8E8));
     final mark = TextPainter(
       text: TextSpan(
         text: spice.symbol,
         style: TextStyle(
-          color: Color.lerp(spice.color, Colors.black, 0.3)!,
-          fontSize: h * 0.16,
+          color: dark,
+          fontSize: rect.height * 0.42,
           fontWeight: FontWeight.w900,
           height: 1,
         ),
       ),
       textDirection: TextDirection.ltr,
-    )..layout(maxWidth: w * 0.38);
+    )..layout(maxWidth: rect.width);
     mark.paint(
       canvas,
-      Offset((w - mark.width) / 2, h * 0.43 + (h * 0.19 - mark.height) / 2),
+      Offset(rect.center.dx - mark.width / 2, rect.top + rect.height * 0.14),
     );
     final brand = TextPainter(
-      text: const TextSpan(
+      text: TextSpan(
         text: 'MASALA',
         style: TextStyle(
-          color: Color(0xFF563C2D),
-          fontSize: 5,
+          color: const Color(0xFF563C2D),
+          fontSize: max(4.5, rect.height * 0.15),
           fontWeight: FontWeight.w900,
-          letterSpacing: 0.7,
+          letterSpacing: 0.6,
         ),
       ),
       textDirection: TextDirection.ltr,
-    )..layout(maxWidth: w * 0.44);
-    brand.paint(canvas, Offset((w - brand.width) / 2, h * 0.66));
-
-    // A few grains puff out at the point where the parcel lands.
-    final puff = (1 - ((_packT - 0.76).abs() / 0.18)).clamp(0.0, 1.0);
-    if (puff > 0) {
-      final grainPaint = Paint()
-        ..color = spice.color.withValues(alpha: 0.7 * puff);
-      for (var i = 0; i < 4; i++) {
-        final side = i.isEven ? -1.0 : 1.0;
-        final spread = w * (0.12 + 0.11 * puff);
-        canvas.drawCircle(
-          Offset(w * 0.5 + side * spread, h * 0.9 - (i % 2) * h * 0.04),
-          max(0.8, w * 0.025),
-          grainPaint,
-        );
-      }
-    }
-
+    )..layout(maxWidth: rect.width);
+    brand.paint(
+      canvas,
+      Offset(rect.center.dx - brand.width / 2, rect.bottom - rect.height * 0.3),
+    );
     canvas.restore();
+
+    // A few sparkles as the label lands.
+    final puff = (1 - ((t - 0.8).abs() / 0.2)).clamp(0.0, 1.0);
+    if (puff > 0) {
+      _drawStar(canvas, Offset(rect.left, rect.top), 4 * puff + 1, puff);
+      _drawStar(canvas, Offset(rect.right, rect.bottom), 4 * puff + 1, puff);
+    }
   }
 
   static void _drawStar(Canvas canvas, Offset c, double r, double a) {

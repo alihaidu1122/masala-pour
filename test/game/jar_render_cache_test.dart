@@ -81,9 +81,7 @@ void main() {
     expect(after, equals(fresh));
   });
 
-  testWidgets('completed jar shows its parcel, also after undo', (
-    tester,
-  ) async {
+  testWidgets('completed jar shows its seal, also after undo', (tester) async {
     final a = make(Jar(capacity: 4, layers: [0, 1, 1]));
     await pixels(tester, a);
     a
@@ -93,7 +91,11 @@ void main() {
     expect(
       done,
       equals(
-        await pixels(tester, make(Jar(capacity: 4, layers: [1, 1, 1, 1]))),
+        // Same age as `a`, so the lid's twinkle matches.
+        await pixels(
+          tester,
+          make(Jar(capacity: 4, layers: [1, 1, 1, 1]))..update(3),
+        ),
       ),
     );
     a

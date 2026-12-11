@@ -120,6 +120,9 @@ class AnalyticsService {
 
   void interstitialShown() => _log('interstitial_shown');
 
+  void ratePrompt({required int level, required bool accepted}) =>
+      _log('rate_prompt', {'level': level, 'accepted': accepted ? 1 : 0});
+
   void removeAdsPurchased() => _log('remove_ads_purchased');
 
   void tutorialComplete() => _log('tutorial_complete');
@@ -154,6 +157,12 @@ class AnalyticsService {
       _log('chapter_chest', {'chapter': chapter, 'amount': amount});
 
   void iapError(String code) => _log('iap_error', {'code': code});
+
+  void notificationPermission(bool granted) =>
+      _log('notification_permission', {'granted': granted ? 1 : 0});
+
+  void notificationOpen(String kind) =>
+      _log('notification_open', {'kind': kind});
 }
 
 final analyticsServiceProvider = Provider<AnalyticsService>(

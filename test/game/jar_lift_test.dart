@@ -31,7 +31,11 @@ void main() {
       void expectSmooth(List<double> lifts, double goal, String phase) {
         // Never sinks below the shelf, never shoots far past the target.
         for (final l in lifts) {
-          expect(l, greaterThanOrEqualTo(0), reason: '$phase: dipped below shelf');
+          expect(
+            l,
+            greaterThanOrEqualTo(0),
+            reason: '$phase: dipped below shelf',
+          );
           expect(l, lessThan(target * 1.2), reason: '$phase: overshoot');
         }
         // No frame-to-frame jitter: direction changes at most twice

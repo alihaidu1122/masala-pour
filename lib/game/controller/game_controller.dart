@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -6,8 +8,10 @@ import '../levels/adaptive_difficulty.dart';
 import '../levels/level.dart';
 import '../levels/level_repository.dart';
 import '../logic/board_state.dart';
+import '../logic/move.dart';
 import '../logic/rules.dart';
 import '../logic/undo_stack.dart';
+import '../solver/solver.dart';
 import 'saved_game.dart';
 
 /// High-level phase of the game screen.
@@ -26,6 +30,9 @@ enum GamePhase {
 
   /// The HARD level pour limit ran out before the win.
   outOfPours,
+
+  /// The clock ran out on a timed level before the win.
+  outOfTime,
 
   /// Every jar is empty or a complete single-colour jar.
   won,
@@ -46,6 +53,8 @@ class GameState {
     this.hidden = const [],
     this.pourLimit,
     this.poursUsed = 0,
+    this.timeLimit,
+    this.secondsLeft = 0,
     this.order,
     this.packed = const [],
     this.orderStatus = OrderStatus.waiting,
@@ -91,6 +100,15 @@ class GameState {
   /// Pours made on this attempt. Undo does not give pours back.
   final int poursUsed;
 
+  /// Seconds allowed on a timed level, or null when there is no clock.
+  final int? timeLimit;
+
+  /// Seconds left on the clock (0 when there is no clock).
+  final int secondsLeft;
+
+  /// Whether this attempt is against the clock.
+  bool get isTimed => timeLimit != null;
+
   /// Pours left before the limit, or null when unlimited.
   int? get poursLeft =>
       pourLimit == null ? null : (pourLimit! - poursUsed).clamp(0, 9999);
@@ -130,6 +148,8 @@ class GameState {
     List<int>? hidden,
     Object? pourLimit = _sentinel,
     int? poursUsed,
+    Object? timeLimit = _sentinel,
+    int? secondsLeft,
     Object? order = _sentinel,
     List<int>? packed,
     OrderStatus? orderStatus,
@@ -147,6 +167,8 @@ class GameState {
       hidden: hidden ?? this.hidden,
       pourLimit: pourLimit == _sentinel ? this.pourLimit : pourLimit as int?,
       poursUsed: poursUsed ?? this.poursUsed,
+      timeLimit: timeLimit == _sentinel ? this.timeLimit : timeLimit as int?,
+      secondsLeft: secondsLeft ?? this.secondsLeft,
       order: order == _sentinel ? this.order : order as CustomerOrder?,
       packed: packed ?? this.packed,
       orderStatus: orderStatus ?? this.orderStatus,
@@ -281,6 +303,8 @@ class GameController extends Notifier<GameState> {
       extraJarAdded: false,
       hidden: revealHidden(_initialHidden(level), board),
       pourLimit: _tuning?.pourLimit,
+      timeLimit: _tuning?.timeLimit,
+      secondsLeft: _tuning?.timeLimit ?? 0,
       order: _tuning?.order,
     );
   }
@@ -305,6 +329,8 @@ class GameController extends Notifier<GameState> {
       hidden: s.hidden,
       pourLimit: s.pourLimit,
       poursUsed: s.poursUsed,
+      timeLimit: s.timeLimit,
+      secondsLeft: s.isTimed ? s.secondsLeft : null,
       order: s.order,
       packed: s.packed,
       orderStatus: s.orderStatus,
@@ -329,6 +355,13 @@ class GameController extends Notifier<GameState> {
     _undo.restore(saved.history);
     _hiddenBefore.clear();
     final limit = saved.pourLimit ?? tuning?.pourLimit;
+    // A resumed timed level gets at least a short grace period back.
+    final timeLimit = tuning?.timeLimit == null
+        ? null
+        : (saved.timeLimit ?? tuning!.timeLimit);
+    final secondsLeft = timeLimit == null
+        ? 0
+        : max(saved.secondsLeft ?? timeLimit, resumeGraceSeconds);
     state = GameState(
       phase: _phaseFor(board, saved.poursUsed, limit),
       board: board,
@@ -340,6 +373,8 @@ class GameController extends Notifier<GameState> {
       hidden: revealHidden(saved.hidden, board),
       pourLimit: limit,
       poursUsed: saved.poursUsed,
+      timeLimit: timeLimit,
+      secondsLeft: secondsLeft,
       order: saved.order ?? tuning?.order,
       packed: saved.packed,
       orderStatus: saved.orderStatus,
@@ -349,6 +384,8 @@ class GameController extends Notifier<GameState> {
   GamePhase _phaseFor(BoardState board, int poursUsed, int? limit) {
     if (_rules.isWon(board)) return GamePhase.won;
     if (limit != null && poursUsed >= limit) return GamePhase.outOfPours;
+    final s = state;
+    if (s.isTimed && s.secondsLeft <= 0) return GamePhase.outOfTime;
     if (_rules.isStuck(board)) return GamePhase.stuck;
     return GamePhase.playing;
   }
@@ -535,6 +572,63 @@ class GameController extends Notifier<GameState> {
   /// Grants [count] extra undos (called after a rewarded ad in Phase 7).
   void grantUndos(int count) {
     state = state.copyWith(undosLeft: state.undosLeft + count);
+  }
+
+  /// The next pour of a winning line from the current board, or null when
+  /// there is none (or the search gives up). Does not change any state.
+  Move? hintMove({Solver solver = const Solver(nodeLimit: 60000)}) {
+    final s = state;
+    final board = s.board;
+    if (board == null || s.phase != GamePhase.playing) return null;
+    final result = solver.solveFast(board);
+    if (!result.solved || result.moves.isEmpty) return null;
+    return result.moves.first;
+  }
+
+  /// Seconds given back when a timed level is resumed with little time left.
+  static const int resumeGraceSeconds = 15;
+
+  /// Counts one second down on a timed level. Only runs while the player can
+  /// act (or a pour is animating); the clock never ends a won level.
+  void tickSecond() {
+    final s = state;
+    if (!s.isTimed || s.secondsLeft <= 0) return;
+    if (s.phase != GamePhase.playing &&
+        s.phase != GamePhase.animating &&
+        s.phase != GamePhase.stuck) {
+      return;
+    }
+    final left = s.secondsLeft - 1;
+    state = s.copyWith(
+      secondsLeft: left,
+      // While a pour animates, the phase is settled when it lands.
+      phase: left <= 0 && s.phase != GamePhase.animating
+          ? GamePhase.outOfTime
+          : s.phase,
+      selectedJar: left <= 0 ? null : s.selectedJar,
+    );
+  }
+
+  /// Adds [seconds] to the clock and resumes play.
+  void grantTime(int seconds) {
+    final s = state;
+    if (!s.isTimed || s.board == null) return;
+    state = s.copyWith(secondsLeft: s.secondsLeft + seconds);
+    state = state.copyWith(
+      phase: _phaseFor(s.board!, s.poursUsed, s.pourLimit),
+    );
+  }
+
+  /// Takes the clock off this attempt (Timed levels switched off).
+  void dropTimer() {
+    final s = state;
+    if (!s.isTimed) return;
+    state = s.copyWith(timeLimit: null, secondsLeft: 0);
+    if (s.board != null && state.phase == GamePhase.outOfTime) {
+      state = state.copyWith(
+        phase: _phaseFor(s.board!, s.poursUsed, s.pourLimit),
+      );
+    }
   }
 
   /// Adds [count] pours to the limit and resumes play.

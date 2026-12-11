@@ -4,7 +4,9 @@
 | --- | --- | --- |
 | `tap.mp3` | vadim_makes_sound — soft app button tap | Soft UI / jar select |
 | `click.mp3` | Universfield — click button | Stronger menu click |
-| `pour.mp3` | Universfield — pouring water | Pour animation |
+| `pour.mp3` | Universfield — pouring water | No longer played (replaced by `pour_spice.wav`) |
+| `pour_spice.wav` | Synthesised for this project (no licence needed) | Dry spice pour |
+| `clink.wav` | Synthesised for this project (no licence needed) | Glass clink as jars land at level start |
 | `error.mp3` | u_31vnwfmzt6 — error | Illegal move |
 | `complete.mp3` | freesound_community — success (or project placeholder) | Jar complete |
 | `win.mp3` | Project / prior asset | Level win |

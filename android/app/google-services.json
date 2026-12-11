@@ -12,7 +12,36 @@
           "package_name": "com.masalapour.app"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "865329651623-bjq7au75e0vldie9f0ov88mso97blddo.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.masalapour.app",
+            "certificate_hash": "6f037005ec380baecdbd9a2c86e4e891092c06a1"
+          }
+        },
+        {
+          "client_id": "865329651623-j70eo5bl4bfp1f2c1vqqe0im9cud9pn1.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.masalapour.app",
+            "certificate_hash": "c185a238d668956e8708b1f6ae4fbe9ec48c97ac"
+          }
+        },
+        {
+          "client_id": "865329651623-mv7sc4gb82acjm7lqg02jb7l49nhdvll.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.masalapour.app",
+            "certificate_hash": "bbff6e891b40645e03b3f6f523b78cea0bb1a262"
+          }
+        },
+        {
+          "client_id": "865329651623-olhe5g1cb3uifstj2nkjqsl7bk703194.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyBrHENHK4RNSm86eEq68PN_KsraODKnNjk"
@@ -20,7 +49,19 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "865329651623-olhe5g1cb3uifstj2nkjqsl7bk703194.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "865329651623-0s1mf0ufh1pf2fv0ihikp21582ugkc5f.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.masalapour.app"
+              }
+            }
+          ]
         }
       }
     }

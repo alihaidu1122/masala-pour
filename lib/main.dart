@@ -12,6 +12,7 @@ import 'core/audio/sound_service.dart';
 import 'core/cloud/cloud_save_service.dart';
 import 'core/firebase/firebase_bootstrap.dart';
 import 'core/monitoring/error_reporter.dart';
+import 'core/notifications/notification_service.dart';
 import 'core/remote_config/remote_config_service.dart';
 import 'core/storage/save_service.dart';
 
@@ -62,6 +63,8 @@ Future<void> main() async {
     // Ads init in background so splash is not blocked.
     unawaited(adService.initialize());
     unawaited(SoundService().preload());
+    // Reminders and push messages; never blocks the launch.
+    unawaited(NotificationService.instance.init());
 
     runApp(
       ProviderScope(

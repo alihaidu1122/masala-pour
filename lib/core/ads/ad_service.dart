@@ -20,6 +20,8 @@ abstract final class RewardedPlacement {
   static const String freeCoins = 'free_coins';
   static const String extraPours = 'extra_pours';
   static const String doubleCoins = 'double_coins';
+  static const String hint = 'hint';
+  static const String extraTime = 'extra_time';
 
   /// Maps a UI placement to AdMob inventory.
   static RewardedAdKind kindFor(String placement) {

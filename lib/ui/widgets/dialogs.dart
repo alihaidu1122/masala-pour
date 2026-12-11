@@ -4,8 +4,11 @@ import 'package:flutter/material.dart';
 
 import '../../config/asset_paths.dart';
 import '../../config/game_config.dart';
+import '../../core/cloud/account_service.dart';
 import '../../core/rewards/reward_rules.dart';
 import 'asset_icon.dart';
+import 'account_widgets.dart';
+import 'coin_flight.dart';
 import 'coin_widgets.dart';
 import 'game_ui.dart';
 
@@ -39,16 +42,22 @@ abstract final class GameDialogs {
     bool routeChest = false,
     int orderCoins = 0,
     bool closeCall = false,
-    Future<bool> Function()? onDoubleCoins,
+    Future<bool> Function(int multiplier)? onMultiplyCoins,
+    int? balance,
+    VoidCallback? onCoinTick,
+    String? nextBadge,
   }) {
     return showGameDialog<void>(
       context,
       builder: (_) => _WinDialog(
+        balance: balance,
+        onCoinTick: onCoinTick,
+        nextBadge: nextBadge,
         routeStep: routeStep,
         routeChest: routeChest,
         orderCoins: orderCoins,
         closeCall: closeCall,
-        onDoubleCoins: onDoubleCoins,
+        onMultiplyCoins: onMultiplyCoins,
         level: level,
         stars: stars,
         moves: moves,
@@ -60,6 +69,129 @@ abstract final class GameDialogs {
         chestLabel: chestLabel,
       ),
     );
+  }
+
+  /// Reminder to sign in so progress survives a new phone or reinstall.
+  /// Resolves to the provider picked, or null for "Not now".
+  static Future<AccountProvider?> showSaveProgress(
+    BuildContext context, {
+    required int level,
+  }) {
+    final providers = AccountService.instance.providers;
+    return showGameDialog<AccountProvider>(
+      context,
+      barrierDismissible: true,
+      builder: (ctx) => _RibbonPanel(
+        title: 'Save progress',
+        color: CandyColor.purple,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.cloud_done_rounded,
+              color: Color(0xFF8CD3FF),
+              size: 64,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'You reached level $level! Sign in so your levels, stars and '
+              'coins come back if you change phones or reinstall.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: GameConfig.textLight,
+                fontSize: 15,
+                height: 1.35,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 18),
+            for (final p in providers) ...[
+              SignInButton(
+                provider: p,
+                onPressed: () => Navigator.of(ctx).pop(p),
+              ),
+              const SizedBox(height: 10),
+            ],
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text(
+                'Not now',
+                style: TextStyle(
+                  color: GameConfig.textMuted,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// "Enjoying Masala Pour?" card. Returns true if the player wants to rate.
+  static Future<bool> showRateUs(BuildContext context) async {
+    final rate = await showGameDialog<bool>(
+      context,
+      barrierDismissible: true,
+      builder: (ctx) => _RibbonPanel(
+        title: 'Enjoying it?',
+        color: CandyColor.green,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                for (var i = 0; i < 5; i++)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    child: Image.asset(
+                      AssetPaths.starOn,
+                      width: i == 2 ? 50 : 40,
+                      height: i == 2 ? 50 : 40,
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'If you like sorting spices with us, a quick rating helps '
+              'other players find Masala Pour.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: GameConfig.textLight,
+                fontSize: 15,
+                height: 1.35,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 18),
+            CandyButton(
+              label: 'Rate us',
+              subtitle: 'It takes 5 seconds',
+              color: CandyColor.green,
+              height: 58,
+              onPressed: () => Navigator.of(ctx).pop(true),
+            ),
+            const SizedBox(height: 6),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text(
+                'Not now',
+                style: TextStyle(
+                  color: GameConfig.textMuted,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    return rate ?? false;
   }
 
   /// Shows the "Out of pours" dialog for HARD levels with a pour limit.
@@ -96,6 +228,67 @@ abstract final class GameDialogs {
               color: CandyColor.blue,
               height: 58,
               icon: const AssetIcon(AssetPaths.skip, size: 30),
+              onPressed: onMore,
+            ),
+            const SizedBox(height: 10),
+            CandyButton(
+              label: 'Try again',
+              color: CandyColor.green,
+              height: 52,
+              fontSize: 20,
+              icon: const AssetIcon(AssetPaths.restart, size: 28),
+              onPressed: onRestart,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Shows the "Time's up!" dialog for timed levels.
+  static Future<void> showOutOfTime(
+    BuildContext context, {
+    required int extra,
+    required int price,
+    required VoidCallback onMore,
+    required VoidCallback onRestart,
+  }) {
+    return showGameDialog<void>(
+      context,
+      builder: (_) => _RibbonPanel(
+        title: "Time's up!",
+        color: CandyColor.blue,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Icon(
+              Icons.timer_off_rounded,
+              color: Color(0xFF8CD3FF),
+              size: 56,
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'The clock beat you this time.\n'
+              'Grab a few more seconds, or try a fresh start.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: GameConfig.textLight,
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 18),
+            CandyButton(
+              label: '+$extra Seconds',
+              subtitle: 'Watch ad or $price coins',
+              color: CandyColor.blue,
+              height: 58,
+              icon: const Icon(
+                Icons.more_time_rounded,
+                color: Colors.white,
+                size: 30,
+              ),
               onPressed: onMore,
             ),
             const SizedBox(height: 10),
@@ -284,8 +477,21 @@ class _WinDialog extends StatefulWidget {
     this.routeChest = false,
     this.orderCoins = 0,
     this.closeCall = false,
-    this.onDoubleCoins,
+    this.onMultiplyCoins,
+    this.balance,
+    this.onCoinTick,
+    this.nextBadge,
   });
+
+  /// Wallet balance after this win's coins; shows the coin counter that the
+  /// earned coins fly into. Null hides it.
+  final int? balance;
+
+  /// Called as each coin lands in the counter (sound and haptic tick).
+  final VoidCallback? onCoinTick;
+
+  /// Shown under "Next Level", e.g. "HARD level ahead".
+  final String? nextBadge;
 
   /// Customer order bonus earned on this win.
   final int orderCoins;
@@ -293,8 +499,9 @@ class _WinDialog extends StatefulWidget {
   /// Won with only a few pours left.
   final bool closeCall;
 
-  /// Watches an ad to double [coins]; null hides the button.
-  final Future<bool> Function()? onDoubleCoins;
+  /// Watches an ad and pays [coins] × the multiplier the bar stopped on
+  /// (the caller adds the extra); null hides the bar.
+  final Future<bool> Function(int multiplier)? onMultiplyCoins;
 
   final int level;
   final int stars;
@@ -318,19 +525,49 @@ class _WinDialog extends StatefulWidget {
 
 class _WinDialogState extends State<_WinDialog>
     with SingleTickerProviderStateMixin {
-  bool _doubled = false;
-  bool _doubling = false;
+  /// Multiplier paid by the ad (1 = not used yet).
+  int _mult = 1;
+  bool _multiplying = false;
+  final _earnedKey = GlobalKey();
+  CoinFlight? _flight;
 
-  Future<void> _double() async {
-    final cb = widget.onDoubleCoins;
-    if (cb == null || _doubled || _doubling) return;
-    setState(() => _doubling = true);
-    final ok = await cb();
+  int get _earnedTotal => widget.coins + widget.orderCoins + widget.chestCoins;
+
+  @override
+  void initState() {
+    super.initState();
+    final balance = widget.balance;
+    if (balance != null && _earnedTotal > 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _flight = CoinFlight.show(
+          context,
+          balance: balance - _earnedTotal,
+          onTick: widget.onCoinTick,
+        );
+        // Let the stars land and the count-up start before coins fly.
+        Future<void>.delayed(const Duration(milliseconds: 1000), () {
+          if (mounted) _flight?.fly(_earnedKey, _earnedTotal);
+        });
+      });
+    }
+  }
+
+  Future<void> _multiply(int m) async {
+    final cb = widget.onMultiplyCoins;
+    if (cb == null || _mult > 1 || _multiplying) return;
+    setState(() => _multiplying = true);
+    final ok = await cb(m);
     if (!mounted) return;
     setState(() {
-      _doubling = false;
-      _doubled = ok;
+      _multiplying = false;
+      if (ok) _mult = m;
     });
+    if (ok) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _flight?.fly(_earnedKey, widget.coins * (m - 1));
+      });
+    }
   }
 
   late final AnimationController _c = AnimationController(
@@ -340,6 +577,7 @@ class _WinDialogState extends State<_WinDialog>
 
   @override
   void dispose() {
+    _flight?.dispose();
     _c.dispose();
     super.dispose();
   }
@@ -434,9 +672,12 @@ class _WinDialogState extends State<_WinDialog>
           ),
           if (widget.coins > 0) ...[
             const SizedBox(height: 14),
-            _EarnedCoins(
-              key: ValueKey(_doubled),
-              amount: _doubled ? widget.coins * 2 : widget.coins,
+            KeyedSubtree(
+              key: _earnedKey,
+              child: _EarnedCoins(
+                key: ValueKey(_mult),
+                amount: widget.coins * _mult,
+              ),
             ),
           ],
           if (widget.orderCoins > 0) ...[
@@ -459,20 +700,19 @@ class _WinDialogState extends State<_WinDialog>
             _ChestReward(amount: widget.chestCoins, label: widget.chestLabel),
           ],
           const SizedBox(height: 22),
-          if (widget.onDoubleCoins != null && !_doubled) ...[
-            CandyButton(
-              label: _doubling ? 'Loading…' : 'Double coins',
-              subtitle: 'Watch ad',
-              color: CandyColor.blue,
-              height: 50,
-              fontSize: 18,
-              icon: const CoinIcon(size: 26),
-              onPressed: _doubling ? null : _double,
+          if (widget.onMultiplyCoins != null &&
+              widget.coins > 0 &&
+              _mult == 1) ...[
+            MultiplierBar(
+              coins: widget.coins,
+              busy: _multiplying,
+              onStop: _multiply,
             ),
             const SizedBox(height: 10),
           ],
           CandyButton(
             label: 'Next Level',
+            subtitle: widget.nextBadge,
             height: 60,
             fontSize: 24,
             icon: const AssetIcon(AssetPaths.skip, size: 30),
@@ -851,7 +1091,12 @@ class _HelperOfferDialog extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          AssetIcon(asset, size: 72),
+          AssetIcon(
+            asset,
+            size: 72,
+            fallback: asset == AssetPaths.hint ? Icons.lightbulb_rounded : null,
+            fallbackColor: const Color(0xFFFFE066),
+          ),
           const SizedBox(height: 10),
           Text(
             description,
@@ -1011,6 +1256,157 @@ class _RouteChestBarState extends State<RouteChestBar>
           ),
         ],
       ),
+    );
+  }
+}
+
+/// A pointer sweeps over x2 x3 x4 x3 x2; watching the ad stops it and pays
+/// that multiple of the level coins.
+class MultiplierBar extends StatefulWidget {
+  /// Creates the bar for [coins] earned this level.
+  const MultiplierBar({
+    super.key,
+    required this.coins,
+    required this.onStop,
+    this.busy = false,
+  });
+
+  /// Level coins the multiplier applies to.
+  final int coins;
+
+  /// Called with the multiplier under the pointer.
+  final ValueChanged<int> onStop;
+
+  /// True while the ad is loading or playing.
+  final bool busy;
+
+  /// Multipliers, left to right.
+  static const values = [2, 3, 4, 3, 2];
+
+  /// Multiplier under the pointer at [t] (0..1 across the bar).
+  static int valueAt(double t) =>
+      values[(t * values.length).floor().clamp(0, values.length - 1)];
+
+  @override
+  State<MultiplierBar> createState() => _MultiplierBarState();
+}
+
+class _MultiplierBarState extends State<MultiplierBar>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1300),
+  )..repeat(reverse: true);
+
+  @override
+  void didUpdateWidget(MultiplierBar old) {
+    super.didUpdateWidget(old);
+    if (widget.busy && _c.isAnimating) _c.stop();
+    if (!widget.busy && old.busy && !_c.isAnimating) {
+      _c.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  static const _colors = [
+    Color(0xFFE8681F),
+    Color(0xFFFFB443),
+    Color(0xFF5BC236),
+    Color(0xFFFFB443),
+    Color(0xFFE8681F),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _c,
+      builder: (context, _) {
+        final t = Curves.easeInOut.transform(_c.value);
+        final m = MultiplierBar.valueAt(t);
+        return Column(
+          children: [
+            LayoutBuilder(
+              builder: (context, box) {
+                final w = box.maxWidth;
+                return SizedBox(
+                  height: 44,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Container(
+                        height: 34,
+                        clipBehavior: Clip.antiAlias,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(17),
+                          border: Border.all(
+                            color: const Color(0xFFFFF0C8),
+                            width: 2.5,
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            for (var i = 0; i < 5; i++)
+                              Expanded(
+                                child: Container(
+                                  color: _colors[i],
+                                  alignment: Alignment.center,
+                                  child: Text(
+                                    'x${MultiplierBar.values[i]}',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w900,
+                                      shadows: [
+                                        Shadow(
+                                          color: Color(0x88000000),
+                                          blurRadius: 2,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      Positioned(
+                        left: (w * t - 9).clamp(0.0, w - 18),
+                        top: 26,
+                        child: const Icon(
+                          Icons.navigation_rounded,
+                          color: Color(0xFFFFE066),
+                          size: 18,
+                          shadows: [
+                            Shadow(color: Color(0x99000000), blurRadius: 3),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 6),
+            Semantics(
+              label: 'Watch an ad to get $m times the coins',
+              child: CandyButton(
+                label: widget.busy ? 'Loading…' : '+${widget.coins * (m - 1)}',
+                subtitle: 'Watch ad for x$m',
+                color: CandyColor.blue,
+                height: 52,
+                fontSize: 20,
+                icon: const CoinIcon(size: 26),
+                onPressed: widget.busy ? null : () => widget.onStop(m),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

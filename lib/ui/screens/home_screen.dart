@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app.dart';
 import '../../config/asset_paths.dart';
 import '../../config/game_config.dart';
+import '../../core/notifications/notification_service.dart';
 import '../../core/audio/sound_service.dart';
 import '../../core/haptics/haptics_service.dart';
 import '../../core/storage/progress_provider.dart';
@@ -642,10 +645,18 @@ class _HomeTopBarState extends ConsumerState<_HomeTopBar> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _HomeTopBar._autoShown || isUnderTest) return;
+      if (GameConfig.promoLevel != null) return; // promo recordings
       if (ref.read(walletProvider).canClaimLogin) {
         _HomeTopBar._autoShown = true;
         Future<void>.delayed(const Duration(milliseconds: 700), () {
           if (mounted) showDailyRewardDialog(context);
+        });
+      } else {
+        // After the first few levels, ask once to allow notifications.
+        Future<void>.delayed(const Duration(milliseconds: 900), () {
+          if (mounted) {
+            unawaited(NotificationService.instance.maybeAskPermission());
+          }
         });
       }
     });

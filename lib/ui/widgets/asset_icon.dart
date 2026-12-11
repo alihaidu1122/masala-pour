@@ -9,7 +9,13 @@ class AssetIcon extends StatelessWidget {
     super.key,
     this.size = 28,
     this.enabled = true,
+    this.fallback,
+    this.fallbackColor = Colors.white54,
   });
+
+  /// Icon drawn when the PNG is missing (art not supplied yet).
+  final IconData? fallback;
+  final Color fallbackColor;
 
   final String assetPath;
   final double size;
@@ -25,8 +31,11 @@ class AssetIcon extends StatelessWidget {
       height: size,
       cacheWidth: (size * dpr).ceil(),
       filterQuality: FilterQuality.medium,
-      errorBuilder: (_, _, _) =>
-          Icon(Icons.broken_image_outlined, size: size, color: Colors.white54),
+      errorBuilder: (_, _, _) => Icon(
+        fallback ?? Icons.broken_image_outlined,
+        size: size,
+        color: fallback == null ? Colors.white54 : fallbackColor,
+      ),
     );
     if (enabled) return image;
     return Opacity(opacity: 0.35, child: image);

@@ -3,4 +3,6 @@
     <!-- Matches the Flutter splash background (GameConfig.bgMid) so there is
          no white flash while the engine starts. -->
     <color name="launch_background">#FF3B0F6B</color>
+    <!-- Accent of notification icons (status bar and shade). -->
+    <color name="notification_color">#FF7A35BE</color>
 </resources>

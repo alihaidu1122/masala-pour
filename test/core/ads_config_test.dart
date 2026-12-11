@@ -29,10 +29,7 @@ void main() {
 
   group('AdsConfig', () {
     test('production unit IDs are set', () {
-      expect(
-        AdsConfig.androidAppId,
-        'ca-app-pub-3057737353829307~4829420651',
-      );
+      expect(AdsConfig.androidAppId, 'ca-app-pub-3057737353829307~4829420651');
       expect(
         AdsConfig.releaseRewardedCoinsAdUnitId,
         'ca-app-pub-3057737353829307/3054525745',

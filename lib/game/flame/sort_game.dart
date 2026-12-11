@@ -11,7 +11,7 @@ import '../controller/game_controller.dart';
 import '../logic/board_state.dart';
 import '../logic/jar.dart';
 import 'board_background.dart';
-import 'aurora.dart';
+import 'river.dart';
 import 'calm_scene.dart';
 import 'board_layout.dart';
 import 'effects.dart';
@@ -75,10 +75,10 @@ class SortGame extends FlameGame {
 
   final BoardBackground _background = BoardBackground();
   final CalmSceneComponent _scene = CalmSceneComponent();
-  final AuroraComponent _aurora = AuroraComponent();
+  final RiverComponent _river = RiverComponent();
 
-  /// Spice aurora behind the jars (for tests and settings).
-  AuroraComponent get aurora => _aurora;
+  /// Stream behind the jars (for tests and settings).
+  RiverComponent get river => _river;
 
   /// A far-away glow in the monsoon sky (timed to the rain recording).
   void skyFlash() => _scene.flash();
@@ -97,7 +97,7 @@ class SortGame extends FlameGame {
       return;
     }
     _background.theme = value;
-    _aurora
+    _river
       ..baseColor = value.glow
       ..reset();
     _scene
@@ -120,10 +120,10 @@ class SortGame extends FlameGame {
   Future<void> onLoad() async {
     _background.size = size.clone();
     _scene.size = size.clone();
-    _aurora.size = size.clone();
-    _placeAurora();
+    _river.size = size.clone();
+    _placeRiver();
     add(_background);
-    add(_aurora);
+    add(_river);
     add(_scene);
   }
 
@@ -133,8 +133,8 @@ class SortGame extends FlameGame {
     wake();
     _background.size = size.clone();
     _scene.size = size.clone();
-    _aurora.size = size.clone();
-    _placeAurora();
+    _river.size = size.clone();
+    _placeRiver();
     final changed =
         _layoutSize == null ||
         (_layoutSize!.x - size.x).abs() > 0.5 ||
@@ -152,8 +152,8 @@ class SortGame extends FlameGame {
     final jarCountChanged = board.jarCount != _builtForJarCount;
     _lastBoard = board;
     _scene.setProgress(_packedShare(board));
-    _placeAurora();
-    _aurora.setColors([
+    _placeRiver();
+    _river.setColors([
       for (final j in board.jars)
         if (j.isComplete) GameConfig.spiceById(j.layers.first).color,
     ]);
@@ -167,13 +167,13 @@ class SortGame extends FlameGame {
   }
 
   /// Share of colours already packed into full jars (0..1).
-  /// Keeps the aurora in the open sky between the HUD and the jars.
-  void _placeAurora() {
+  /// Keeps the stream in the open space between the HUD and the jars.
+  void _placeRiver() {
     // syncBoard can run before the first layout pass on a fresh screen.
     if (!hasLayout) return;
     final h = size.y;
     if (h <= 0) return;
-    _aurora
+    _river
       ..bandTop = (topInset * 0.8 / h).clamp(0.0, 0.6)
       ..bandBottom = ((topInset + h * 0.2) / h).clamp(0.1, 0.8);
   }
@@ -203,6 +203,13 @@ class SortGame extends FlameGame {
   }
 
   // ── Layout ────────────────────────────────────────────────────────────────
+
+  /// Clinks per level start: enough to hear the jars arrive, not a racket.
+  static const _maxLandingClinks = 8;
+
+  void _onJarLanded(int index) {
+    soundService?.playClink(index: index);
+  }
 
   void _rebuildLayout(BoardState board, {bool animateIn = true}) {
     // ignore: parameter_assignments
@@ -252,6 +259,7 @@ class SortGame extends FlameGame {
         introDelay: animateIn ? 0.05 + i * 0.045 : 0,
         hiddenCount: controller.snapshot.hiddenAt(i),
       );
+      if (animateIn && i < _maxLandingClinks) comp.onLanded = _onJarLanded;
       if (!animateIn) comp.skipIntro();
       add(comp);
       _jars.add(comp);
@@ -277,6 +285,38 @@ class SortGame extends FlameGame {
   }
 
   // ── Tap input ─────────────────────────────────────────────────────────────
+
+  /// Plays a pour as if the player had tapped the two jars (autoplay for
+  /// promo recordings). Returns false when a pour is already animating.
+  bool playMove(int from, int to) {
+    if (_anim != null) return false;
+    final selected = controller.snapshot.selectedJar;
+    if (selected != null) controller.handleTap(selected); // deselect
+    _handleTap(from);
+    _handleTap(to);
+    return true;
+  }
+
+  /// Plays a pour chosen by a hint, as if the player had tapped the two
+  /// jars. Returns false when a pour is already animating.
+  bool playHint(int from, int to) {
+    if (_anim != null) return false;
+    final selected = controller.snapshot.selectedJar;
+    if (selected != null) controller.handleTap(selected); // deselect
+    _handleTap(from);
+    _handleTap(to);
+    // A gold twinkle on the jar the hint poured into.
+    if (to >= 0 && to < _jars.length) {
+      final j = _jars[to];
+      add(
+        GameEffects.jarCompleteSparkle(
+          center: j.home - Vector2(0, j.jarSize.y * 0.6),
+          color: const Color(0xFFFFE066),
+        ),
+      );
+    }
+    return true;
+  }
 
   void _handleTap(int index) {
     wake();
@@ -484,7 +524,7 @@ class SortGame extends FlameGame {
     // The calm scene is always gently moving, so keep drawing while it shows.
     final busy =
         _scene.enabled ||
-        _aurora.animate ||
+        _river.animate ||
         _anim != null ||
         _jars.any((j) => j.isBusy) ||
         children.any(
@@ -631,7 +671,7 @@ class SortGame extends FlameGame {
     _scene.celebrate();
     final board = _lastBoard;
     if (board != null) {
-      _aurora.celebrate([
+      _river.celebrate([
         for (final c in {for (final j in board.jars) ...j.layers})
           GameConfig.spiceById(c).color,
       ]);

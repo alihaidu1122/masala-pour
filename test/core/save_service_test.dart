@@ -124,5 +124,17 @@ void main() {
       await save.setAdsRemoved();
       expect(save.adsRemoved, isTrue);
     });
+
+    test('notifications setting and prompt flag persist', () async {
+      final save = SaveService.instance;
+      expect(save.loadSettings().notifications, isTrue);
+      await save.saveSettings(
+        save.loadSettings().copyWith(notifications: false),
+      );
+      expect(save.loadSettings().notifications, isFalse);
+      expect(save.notificationsAsked, isFalse);
+      await save.setNotificationsAsked();
+      expect(save.notificationsAsked, isTrue);
+    });
   });
 }

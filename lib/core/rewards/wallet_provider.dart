@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../analytics/analytics_service.dart';
+import '../cloud/cloud_save_service.dart';
 import '../storage/progress_provider.dart';
 import '../storage/save_service.dart';
 import 'reward_rules.dart';
@@ -32,7 +33,14 @@ class WalletNotifier extends Notifier<WalletState> {
   SaveService get _svc => ref.read(saveServiceProvider);
 
   @override
-  WalletState build() => _snapshot();
+  WalletState build() {
+    // Refresh when a cloud save is merged in after this was built.
+    final cloud = CloudSaveService.instance.mergeCount;
+    void refresh() => ref.invalidateSelf();
+    cloud.addListener(refresh);
+    ref.onDispose(() => cloud.removeListener(refresh));
+    return _snapshot();
+  }
 
   WalletState _snapshot() {
     final status = RewardRules.loginStatus(

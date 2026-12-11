@@ -27,6 +27,11 @@ class _SplashScreenState extends State<SplashScreen>
     Future<void>.delayed(GameConfig.splashDuration, () {
       if (!mounted) return;
       Navigator.of(context).pushReplacementNamed(AppRoutes.home);
+      final promo = GameConfig.promoLevel; // promo recordings only
+      if (GameConfig.promoAutoplay) debugPrint('PROMO level=$promo');
+      if (promo != null) {
+        Navigator.of(context).pushNamed(AppRoutes.game, arguments: promo);
+      }
     });
   }
 

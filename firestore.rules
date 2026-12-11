@@ -28,6 +28,30 @@ service cloud.firestore {
       allow list, delete: if false;
     }
 
+    // Signed-in players (Google / Apple) also keep their save under their
+    // own user id, so it can be restored on any phone. Only that user can
+    // read or write it.
+    match /accounts/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+
+      allow create, update: if request.auth != null
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(
+             ['save', 'level', 'coins', 'platform', 'uid', 'updatedAt'])
+        && request.resource.data.save is map
+        && request.resource.data.save.size() < 600
+        && request.resource.data.level is int
+        && request.resource.data.level >= 1
+        && request.resource.data.level <= 100000
+        && request.resource.data.coins is int
+        && request.resource.data.coins >= 0
+        && request.resource.data.coins <= 10000000
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+
+      allow list, delete: if false;
+    }
+
     // Everything else is closed.
     match /{document=**} {
       allow read, write: if false;

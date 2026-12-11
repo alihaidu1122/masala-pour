@@ -12,7 +12,11 @@ void main() {
   final out = Platform.environment['SCENE_OUT'];
   testWidgets('snapshot scenes', (tester) async {
     if (out == null) return;
-    for (final (i, chapter) in [(2, GameConfig.chapters[2]), (4, GameConfig.chapters[4]), (0, GameConfig.chapters[0])]) {
+    for (final (i, chapter) in [
+      (2, GameConfig.chapters[2]),
+      (4, GameConfig.chapters[4]),
+      (0, GameConfig.chapters[0]),
+    ]) {
       for (final solved in [false, true]) {
         final bg = BoardBackground()
           ..size = Vector2(390, 844)
@@ -40,8 +44,9 @@ void main() {
           final img = await pic.toImage(390, 844);
           return (await img.toByteData(format: ui.ImageByteFormat.png))!;
         });
-        File('$out/scene_${i}_${chapter.mood.name}_${solved ? 'solved' : 'play'}.png')
-            .writeAsBytesSync(bytes!.buffer.asUint8List());
+        File(
+          '$out/scene_${i}_${chapter.mood.name}_${solved ? 'solved' : 'play'}.png',
+        ).writeAsBytesSync(bytes!.buffer.asUint8List());
       }
     }
   });

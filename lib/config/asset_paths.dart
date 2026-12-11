@@ -17,4 +17,7 @@ abstract final class AssetPaths {
   static const String starOn = '$_root/star_filled.png';
   static const String starOff = '$_root/star_empty.png';
   static const String hand = '$_root/hand_pointer.png';
+
+  /// Hint bulb button. Optional: a lightbulb icon is drawn until it exists.
+  static const String hint = '$_root/btn_hint.png';
 }

@@ -137,11 +137,7 @@ void main() {
 
     test('repeated tries add a spare jar, still solvable', () {
       final l = levels[59];
-      final t = AdaptiveDifficulty.tune(
-        l,
-        tier: SkillTier.steady,
-        attempts: 3,
-      );
+      final t = AdaptiveDifficulty.tune(l, tier: SkillTier.steady, attempts: 3);
       expect(t.spareJar, isTrue);
       expect(t.level.jars.length, l.jars.length + 1);
       expect(t.level.jars.last, isEmpty);
@@ -163,9 +159,8 @@ void main() {
         orders++;
         expect(order.wants.toSet(), hasLength(2));
         // Replay the solver's own solution and check the order status.
-        final sol = const Solver(nodeLimit: 60000).solveFast(
-          t.level.toBoardState(),
-        );
+        final sol = const Solver(nodeLimit: 60000)
+            .solveFast(t.level.toBoardState());
         var board = t.level.toBoardState();
         final packed = <int>[];
         var status = OrderStatus.waiting;

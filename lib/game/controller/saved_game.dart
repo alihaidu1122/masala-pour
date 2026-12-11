@@ -16,6 +16,8 @@ class SavedGame {
     required this.extraJarAdded,
     required this.hidden,
     this.pourLimit,
+    this.timeLimit,
+    this.secondsLeft,
     this.poursUsed = 0,
     this.order,
     this.packed = const [],
@@ -39,6 +41,10 @@ class SavedGame {
   /// Current board.
   /// Pour limit for this attempt, if any.
   final int? pourLimit;
+
+  /// Clock on a timed level, and the seconds that were left.
+  final int? timeLimit;
+  final int? secondsLeft;
 
   /// Pours made (undo doesn't refund them).
   final int poursUsed;
@@ -91,6 +97,8 @@ class SavedGame {
       'extraJar': extraJarAdded,
       'hidden': hidden,
       if (pourLimit != null) 'limit': pourLimit,
+      if (timeLimit != null) 'time': timeLimit,
+      if (secondsLeft != null) 'secs': secondsLeft,
       'pours': poursUsed,
       if (order != null) 'order': {'w': order!.wants, 'p': order!.patience},
       'packed': packed,
@@ -125,6 +133,8 @@ class SavedGame {
         extraJarAdded: json['extraJar']! as bool,
         hidden: [for (final h in json['hidden']! as List) h as int],
         pourLimit: json['limit'] as int?,
+        timeLimit: json['time'] as int?,
+        secondsLeft: json['secs'] as int?,
         poursUsed: json['pours'] as int? ?? (json['moves']! as int),
         order: _orderFromJson(json['order']),
         packed: [

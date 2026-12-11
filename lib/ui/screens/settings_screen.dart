@@ -4,10 +4,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/rating/rating_service.dart';
+import '../../core/storage/save_service.dart';
 import '../../config/game_config.dart';
 import '../../core/ads/ad_service.dart';
 import '../../core/monitoring/error_reporter.dart';
 import '../../core/settings/settings_controller.dart';
+import '../widgets/account_widgets.dart';
 import '../widgets/game_ui.dart';
 
 /// User settings: audio, haptics, accessibility, animation speed, and privacy.
@@ -65,6 +68,13 @@ class SettingsScreen extends ConsumerWidget {
                   value: settings.vibrationOn,
                   onChanged: notifier.setVibration,
                 ),
+                SwitchListTile(
+                  secondary: const Icon(Icons.notifications_rounded),
+                  title: const Text('Notifications'),
+                  subtitle: const Text('Daily reward reminders and news'),
+                  value: settings.notifications,
+                  onChanged: notifier.setNotifications,
+                ),
               ],
             ),
             _SectionHeader(title: 'Gameplay & Accessibility', theme: theme),
@@ -77,6 +87,25 @@ class SettingsScreen extends ConsumerWidget {
                   onChanged: notifier.setColorBlind,
                 ),
                 SwitchListTile(
+                  secondary: const Icon(Icons.help_center_rounded),
+                  title: const Text('Mystery layers'),
+                  subtitle: const Text(
+                    'Hide some colours under "?" until they reach the top',
+                  ),
+                  value: settings.mysteryLayers,
+                  onChanged: notifier.setMysteryLayers,
+                ),
+                SwitchListTile(
+                  secondary: const Icon(Icons.timer_rounded),
+                  title: const Text('Timed levels'),
+                  subtitle: const Text(
+                    'Some levels have a clock to beat. Turn off to play '
+                    'them at your own pace',
+                  ),
+                  value: settings.timedLevels,
+                  onChanged: notifier.setTimedLevels,
+                ),
+                SwitchListTile(
                   secondary: const Icon(Icons.speed_rounded),
                   title: const Text('Fast animations'),
                   value: settings.fastAnimations,
@@ -84,9 +113,21 @@ class SettingsScreen extends ConsumerWidget {
                 ),
               ],
             ),
+            _SectionHeader(title: 'Save your progress', theme: theme),
+            const _SettingsCard(children: [AccountCard()]),
             _SectionHeader(title: 'About & Privacy', theme: theme),
             _SettingsCard(
               children: [
+                ListTile(
+                  leading: const Icon(Icons.star_rounded),
+                  title: const Text('Rate Masala Pour'),
+                  subtitle: const Text('Tell us what you think'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () {
+                    SaveService.instance.markRated();
+                    RatingService.instance.openStorePage();
+                  },
+                ),
                 ListTile(
                   leading: const Icon(Icons.privacy_tip_outlined),
                   title: const Text('Privacy policy'),

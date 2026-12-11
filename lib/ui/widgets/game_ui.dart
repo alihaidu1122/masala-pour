@@ -271,22 +271,27 @@ class CandyButton extends StatelessWidget {
                                 const SizedBox(width: 10),
                               ],
                               Flexible(
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    OutlinedText(
-                                      label,
-                                      fontSize: fontSize,
-                                      strokeColor: color.edge,
-                                    ),
-                                    if (subtitle != null)
+                                // Long labels shrink to fit on one line
+                                // instead of wrapping out of the button.
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
                                       OutlinedText(
-                                        subtitle!,
-                                        fontSize: fontSize * 0.55,
+                                        label,
+                                        fontSize: fontSize,
                                         strokeColor: color.edge,
-                                        strokeWidth: 3,
                                       ),
-                                  ],
+                                      if (subtitle != null)
+                                        OutlinedText(
+                                          subtitle!,
+                                          fontSize: fontSize * 0.55,
+                                          strokeColor: color.edge,
+                                          strokeWidth: 3,
+                                        ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ],
