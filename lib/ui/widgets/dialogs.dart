@@ -46,10 +46,12 @@ abstract final class GameDialogs {
     int? balance,
     VoidCallback? onCoinTick,
     String? nextBadge,
+    Widget? extra,
   }) {
     return showGameDialog<void>(
       context,
       builder: (_) => _WinDialog(
+        extra: extra,
         balance: balance,
         onCoinTick: onCoinTick,
         nextBadge: nextBadge,
@@ -481,7 +483,11 @@ class _WinDialog extends StatefulWidget {
     this.balance,
     this.onCoinTick,
     this.nextBadge,
+    this.extra,
   });
+
+  /// Extra row above the buttons (Dadi's Kitchen progress); null hides it.
+  final Widget? extra;
 
   /// Wallet balance after this win's coins; shows the coin counter that the
   /// earned coins fly into. Null hides it.
@@ -699,7 +705,12 @@ class _WinDialogState extends State<_WinDialog>
             const SizedBox(height: 12),
             _ChestReward(amount: widget.chestCoins, label: widget.chestLabel),
           ],
-          const SizedBox(height: 22),
+          if (widget.extra != null) ...[
+            const SizedBox(height: 12),
+            widget.extra!,
+            const SizedBox(height: 14),
+          ] else
+            const SizedBox(height: 22),
           if (widget.onMultiplyCoins != null &&
               widget.coins > 0 &&
               _mult == 1) ...[

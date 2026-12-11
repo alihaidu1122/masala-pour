@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 
 import '../../config/game_config.dart';
 import '../logic/jar.dart';
+import 'jar_style.dart';
 
 /// A glass spice jar drawn with Canvas.
 ///
@@ -26,6 +27,7 @@ class JarComponent extends PositionComponent with TapCallbacks, DragCallbacks {
     this.onDragEnded,
     this.isSelected = false,
     this.colorBlindMode = false,
+    this._style = JarStyle.classic,
     this._introDelay = 0,
     this._hiddenCount = 0,
     Rect? hitRect,
@@ -46,6 +48,18 @@ class JarComponent extends PositionComponent with TapCallbacks, DragCallbacks {
 
   /// Index into the board's jars.
   final int jarIndex;
+
+  JarStyle _style;
+
+  /// The chapter's jar frame (outline, lip and edge motifs).
+  JarStyle get style => _style;
+  set style(JarStyle value) {
+    if (identical(value, _style)) return;
+    _style = value;
+    _contentPic?.dispose();
+    _contentPic = null;
+    _contentKey = null;
+  }
 
   /// Called with [jarIndex] when the player taps this jar.
   final void Function(int index) onTap;
@@ -547,6 +561,7 @@ class JarComponent extends PositionComponent with TapCallbacks, DragCallbacks {
       _shownLock,
       _hiddenCount,
       colorBlindMode,
+      _style,
       w,
       h,
     );
@@ -829,13 +844,40 @@ class JarComponent extends PositionComponent with TapCallbacks, DragCallbacks {
 
   void _drawGlassFront(Canvas canvas, Path body, double w, double h) {
     // Outline.
+    final k = (w / 70).clamp(0.6, 1.6);
     canvas.drawPath(
       body,
       Paint()
-        ..color = const Color(0xCCFFFFFF)
+        ..color = _style.edge
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.8,
+        ..strokeWidth = _style.edgeWidth * k,
     );
+    if (!identical(_style, JarStyle.classic)) {
+      // Thin glass line just inside the frame keeps it reading as a jar.
+      canvas.drawPath(
+        body,
+        Paint()
+          ..color = const Color(0x59FFFFFF)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.8,
+      );
+      // Heavier collar at the neck and foot at the base, in the frame's
+      // material, so each chapter's jar reads at a glance.
+      final band = Paint()
+        ..color = _style.edge
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = _style.edgeWidth * k * 2.6;
+      canvas
+        ..save()
+        ..clipRect(Rect.fromLTWH(-4, _rimH, w + 8, _shoulderY - _rimH))
+        ..drawPath(body, band)
+        ..restore()
+        ..save()
+        ..clipRect(Rect.fromLTWH(-4, _bottomY - h * 0.06, w + 8, h))
+        ..drawPath(body, band)
+        ..restore();
+      _style.paintMotifs(canvas, body, _shoulderY, k);
+    }
     // Glossy left highlight.
     final gloss = RRect.fromRectAndRadius(
       Rect.fromLTWH(w * 0.12, _shoulderY + h * 0.03, w * 0.11, h * 0.62),
@@ -1005,7 +1047,15 @@ class JarComponent extends PositionComponent with TapCallbacks, DragCallbacks {
     );
     final rim = RRect.fromRectAndRadius(rect, Radius.circular(_rimH * 0.5));
     // Glass body of the lip.
-    canvas.drawRRect(rim, Paint()..color = const Color(0x22FFFFFF));
+    canvas.drawRRect(
+      rim,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [_style.lipTop, _style.lipBottom],
+        ).createShader(rect),
+    );
     // Open mouth: a darker ellipse seen from slightly above.
     final mouth = Rect.fromCenter(
       center: Offset(w / 2, _rimH * 0.42),
@@ -1024,7 +1074,7 @@ class JarComponent extends PositionComponent with TapCallbacks, DragCallbacks {
     canvas.drawRRect(
       rim,
       Paint()
-        ..color = const Color(0xCCFFFFFF)
+        ..color = _style.edge
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.6,
     );

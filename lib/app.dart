@@ -5,6 +5,7 @@ import 'config/game_config.dart';
 import 'core/analytics/analytics_navigator_observer.dart';
 import 'core/analytics/analytics_service.dart';
 import 'game/levels/level.dart';
+import 'ui/kitchen/kitchen_screen.dart';
 import 'ui/screens/daily_screen.dart';
 import 'ui/screens/game_screen.dart';
 import 'ui/screens/home_screen.dart';
@@ -24,6 +25,7 @@ abstract final class AppRoutes {
   static const String shop = '/shop';
   static const String daily = '/daily';
   static const String spiceBook = '/spice-book';
+  static const String kitchen = '/kitchen';
 }
 
 /// Arguments for [GameScreen] when launching campaign or daily levels.
@@ -175,6 +177,11 @@ class MasalaSortApp extends ConsumerWidget {
         return MaterialPageRoute<void>(
           settings: settings,
           builder: (_) => const SpiceBookScreen(),
+        );
+      case AppRoutes.kitchen:
+        return MaterialPageRoute<void>(
+          settings: settings,
+          builder: (_) => const KitchenScreen(),
         );
       default:
         return MaterialPageRoute<void>(

@@ -56,8 +56,12 @@ void main() {
       );
     });
 
-    test('interstitials stay disabled by default', () {
-      expect(AdsConfig.interstitialsEnabled, isFalse);
+    test('interstitials stay off until a real unit id is set', () {
+      expect(
+        AdsConfig.interstitialsEnabled,
+        !AdsConfig.releaseInterstitialAdUnitId.contains('XXXX'),
+      );
+      expect(AdsConfig.interstitialEveryNLevels, 2);
     });
 
     test('interstitial frequency defaults remain positive', () {

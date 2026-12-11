@@ -16,6 +16,7 @@ import 'calm_scene.dart';
 import 'board_layout.dart';
 import 'effects.dart';
 import 'jar_component.dart';
+import 'jar_style.dart';
 import 'pour_animation.dart';
 import 'pour_stream.dart';
 
@@ -90,6 +91,18 @@ class SortGame extends FlameGame {
   /// The current board layout (for tests and debugging).
   BoardLayout? get layout => _layout;
   Vector2? _layoutSize;
+
+  JarStyle _jarStyle = JarStyle.classic;
+
+  /// The chapter's jar frame; applied to every jar on the board.
+  JarStyle get jarStyle => _jarStyle;
+  set jarStyle(JarStyle value) {
+    if (identical(value, _jarStyle)) return;
+    _jarStyle = value;
+    for (final j in children.whereType<JarComponent>()) {
+      j.style = value;
+    }
+  }
 
   /// Chapter backdrop.
   set theme(ChapterTheme value) {
@@ -256,6 +269,7 @@ class SortGame extends FlameGame {
         onDragMoved: _handleDragMove,
         onDragEnded: _handleDragEnd,
         colorBlindMode: colorBlindMode,
+        style: _jarStyle,
         introDelay: animateIn ? 0.05 + i * 0.045 : 0,
         hiddenCount: controller.snapshot.hiddenAt(i),
       );

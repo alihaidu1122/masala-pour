@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../config/game_config.dart';
 
-/// Small illustrated spice parcel used in the in-level packing queue.
+/// Small illustrated spice jar used on the chapter card, the packing queue
+/// and the Spice Book.
 class SpicePackageIcon extends StatelessWidget {
   const SpicePackageIcon({super.key, required this.colorId, this.size = 32});
 
@@ -21,8 +22,9 @@ class SpicePackageIcon extends StatelessWidget {
   }
 }
 
-/// A paper pouch with a folded top, a bright spice label, and its accessibility
-/// symbol so adjacent colors remain easy to tell apart.
+/// A small glass spice jar: filled with the spice (a heaped, speckled top),
+/// a gold domed lid, and a round label with the spice's symbol so adjacent
+/// colours stay easy to tell apart.
 class _SpicePackagePainter extends CustomPainter {
   const _SpicePackagePainter({required this.color, required this.symbol});
 
@@ -33,69 +35,158 @@ class _SpicePackagePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final w = size.width;
     final h = size.height;
-    final bag = Path()
-      ..moveTo(w * 0.3, h * 0.23)
-      ..lineTo(w * 0.7, h * 0.23)
-      ..cubicTo(w * 0.74, h * 0.31, w * 0.87, h * 0.34, w * 0.88, h * 0.43)
-      ..lineTo(w * 0.92, h * 0.85)
-      ..quadraticBezierTo(w * 0.5, h * 0.96, w * 0.08, h * 0.85)
-      ..lineTo(w * 0.12, h * 0.43)
-      ..cubicTo(w * 0.13, h * 0.34, w * 0.26, h * 0.31, w * 0.3, h * 0.23)
+    final cx = w / 2;
+
+    // Jar body: short neck, round shoulders, flat base.
+    final top = h * 0.30;
+    final bottom = h * 0.95;
+    final left = w * 0.12;
+    final right = w * 0.88;
+    final neckL = w * 0.30;
+    final neckR = w * 0.70;
+    final body = Path()
+      ..moveTo(neckL, top)
+      ..cubicTo(
+        neckL,
+        top + h * 0.08,
+        left,
+        top + h * 0.06,
+        left,
+        top + h * 0.2,
+      )
+      ..lineTo(left, bottom - w * 0.14)
+      ..quadraticBezierTo(left, bottom, left + w * 0.14, bottom)
+      ..lineTo(right - w * 0.14, bottom)
+      ..quadraticBezierTo(right, bottom, right, bottom - w * 0.14)
+      ..lineTo(right, top + h * 0.2)
+      ..cubicTo(right, top + h * 0.06, neckR, top + h * 0.08, neckR, top)
       ..close();
-    final shadow = Paint()..color = const Color(0x55000000);
-    canvas.drawPath(bag.shift(Offset(0, h * 0.04)), shadow);
-    canvas.drawPath(
-      bag,
-      Paint()..color = Color.lerp(color, const Color(0xFFFFF2D9), 0.18)!,
+
+    // Soft drop shadow.
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: Offset(cx, bottom + h * 0.01),
+        width: w * 0.8,
+        height: h * 0.08,
+      ),
+      Paint()..color = const Color(0x55000000),
     );
+
+    // Dark glass interior, then the spice with a heaped top.
+    canvas.save();
+    canvas.clipPath(body);
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, w, h),
+      Paint()..color = const Color(0xFF2A1E33),
+    );
+    final fillTop = top + h * 0.14;
+    final spice = Path()
+      ..moveTo(0, fillTop + h * 0.04)
+      ..quadraticBezierTo(cx, fillTop - h * 0.07, w, fillTop + h * 0.04)
+      ..lineTo(w, h)
+      ..lineTo(0, h)
+      ..close();
     canvas.drawPath(
-      bag,
+      spice,
       Paint()
-        ..color = const Color(0xCCFFFFFF)
+        ..shader = LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: [
+            Color.lerp(color, Colors.white, 0.18)!,
+            color,
+            Color.lerp(color, Colors.black, 0.22)!,
+          ],
+        ).createShader(Rect.fromLTWH(0, 0, w, h)),
+    );
+    // Speckles of powder.
+    final speck = Paint()..color = Color.lerp(color, Colors.black, 0.35)!;
+    final light = Paint()..color = Color.lerp(color, Colors.white, 0.5)!;
+    for (final (fx, fy, dark) in const [
+      (0.24, 0.62, true),
+      (0.72, 0.58, false),
+      (0.36, 0.86, false),
+      (0.66, 0.82, true),
+      (0.8, 0.72, true),
+      (0.2, 0.78, false),
+    ]) {
+      canvas.drawCircle(
+        Offset(w * fx, h * fy),
+        w * 0.022,
+        dark ? speck : light,
+      );
+    }
+    canvas.restore();
+
+    // Glass edge and highlight.
+    canvas.drawPath(
+      body,
+      Paint()
+        ..color = const Color(0xE6FFFFFF)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = w * 0.045,
+        ..strokeWidth = w * 0.04,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(w * 0.2, top + h * 0.2, w * 0.07, h * 0.42),
+        Radius.circular(w * 0.04),
+      ),
+      Paint()..color = const Color(0x77FFFFFF),
     );
 
-    final fold = Path()
-      ..moveTo(w * 0.3, h * 0.25)
-      ..quadraticBezierTo(w * 0.5, h * 0.3, w * 0.7, h * 0.25)
-      ..lineTo(w * 0.67, h * 0.08)
-      ..quadraticBezierTo(w * 0.5, h * 0.12, w * 0.33, h * 0.08)
-      ..close();
-    canvas.drawPath(
-      fold,
-      Paint()..color = Color.lerp(color, Colors.white, 0.42)!,
+    // Gold domed lid with a little knob.
+    final lidRect = Rect.fromLTRB(w * 0.24, h * 0.16, w * 0.76, top + h * 0.03);
+    final gold = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [Color(0xFFFFF0A8), Color(0xFFF2B53A), Color(0xFFA8700E)],
+      ).createShader(Rect.fromLTWH(0, h * 0.02, w, top));
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(lidRect, Radius.circular(w * 0.06)),
+      gold,
     );
-    canvas.drawLine(
-      Offset(w * 0.32, h * 0.25),
-      Offset(w * 0.68, h * 0.25),
+    canvas.drawArc(
+      Rect.fromLTRB(w * 0.3, h * 0.07, w * 0.7, h * 0.25),
+      3.1416,
+      3.1416,
+      true,
+      gold,
+    );
+    canvas.drawCircle(Offset(cx, h * 0.07), w * 0.055, gold);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(lidRect, Radius.circular(w * 0.06)),
       Paint()
-        ..color = const Color(0x884E2C1A)
-        ..strokeWidth = w * 0.045
-        ..strokeCap = StrokeCap.round,
+        ..color = const Color(0xAA6A4206)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = w * 0.025,
     );
 
-    final label = RRect.fromRectAndRadius(
-      Rect.fromLTRB(w * 0.27, h * 0.4, w * 0.73, h * 0.75),
-      Radius.circular(w * 0.1),
+    // Round label with the symbol.
+    final labelC = Offset(cx, h * 0.68);
+    final labelR = w * 0.2;
+    canvas.drawCircle(labelC, labelR, Paint()..color = const Color(0xF2FFF8E8));
+    canvas.drawCircle(
+      labelC,
+      labelR,
+      Paint()
+        ..color = const Color(0xFFD9A441)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = w * 0.03,
     );
-    canvas.drawRRect(label, Paint()..color = const Color(0xEFFFF8E8));
     final text = TextPainter(
       text: TextSpan(
         text: symbol,
         style: TextStyle(
-          color: Color.lerp(color, Colors.black, 0.25),
-          fontSize: h * 0.22,
+          color: Color.lerp(color, Colors.black, 0.3),
+          fontSize: h * 0.2,
           fontWeight: FontWeight.w900,
           height: 1,
         ),
       ),
       textDirection: TextDirection.ltr,
-    )..layout(maxWidth: w * 0.48);
-    text.paint(
-      canvas,
-      Offset((w - text.width) / 2, h * 0.46 + (h * 0.16 - text.height) / 2),
-    );
+    )..layout(maxWidth: labelR * 2);
+    text.paint(canvas, labelC - Offset(text.width / 2, text.height / 2));
   }
 
   @override

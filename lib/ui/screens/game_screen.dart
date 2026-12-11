@@ -22,6 +22,7 @@ import '../../core/storage/progress_provider.dart';
 import '../../core/storage/save_service.dart';
 import '../../game/controller/game_controller.dart';
 import '../../game/controller/saved_game.dart';
+import '../../game/flame/jar_style.dart';
 import '../../game/flame/sort_game.dart';
 import '../../game/levels/adaptive_difficulty.dart';
 import '../../game/levels/daily_challenge.dart';
@@ -30,6 +31,7 @@ import '../../game/levels/level.dart';
 import '../../game/levels/level_generator_core.dart';
 import '../../game/logic/jar.dart';
 import '../../game/solver/solver.dart';
+import '../kitchen/kitchen_widgets.dart';
 import '../widgets/dialogs.dart';
 import '../widgets/spice_package.dart';
 import '../widgets/hud.dart';
@@ -624,6 +626,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
         ref.read(hapticsServiceProvider).tap();
       },
       nextBadge: widget.isDaily ? null : _nextBadge(widget.level + 1),
+      extra: const KitchenWinStrip(),
       onMultiplyCoins: coins <= 0
           ? null
           : (multiplier) async {
@@ -991,6 +994,9 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     _game.theme = widget.isDaily
         ? GameConfig.chapters.first
         : GameConfig.chapterFor(widget.level);
+    _game.jarStyle = widget.isDaily
+        ? JarStyle.classic
+        : JarStyle.forChapter(GameConfig.chapterIndex(widget.level));
 
     ref.listen<GameState>(gameControllerProvider, (prev, next) {
       if (next.board != null) _game.syncBoard(next.board!);

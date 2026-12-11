@@ -33,6 +33,11 @@ class RemoteConfigService {
   /// Levels to finish before the kitchen opens.
   static const String kitchenUnlockLevelKey = 'kitchen_unlock_level';
 
+  /// Remote Config keys for between-level ads.
+  static const String adStartLevelKey = 'interstitial_start_level';
+  static const String adEveryNLevelsKey = 'interstitial_every_n_levels';
+  static const String adMinSecondsKey = 'interstitial_min_seconds';
+
   int interstitialStartLevel;
   int interstitialEveryNLevels;
   int interstitialMinSeconds;
@@ -57,6 +62,9 @@ class RemoteConfigService {
         kitchenEnabledKey: true,
         kitchenPricesKey: '',
         kitchenUnlockLevelKey: KitchenCatalog.defaultUnlockLevel,
+        adStartLevelKey: AdsConfig.interstitialStartLevel,
+        adEveryNLevelsKey: AdsConfig.interstitialEveryNLevels,
+        adMinSecondsKey: AdsConfig.interstitialMinSeconds,
       });
       try {
         await rc.fetchAndActivate().timeout(const Duration(seconds: 5));
@@ -68,10 +76,32 @@ class RemoteConfigService {
         pricesJson: rc.getString(kitchenPricesKey),
         unlockLevel: rc.getInt(kitchenUnlockLevelKey),
       );
+      // Ad pacing: bad values keep the safe local defaults.
+      interstitialStartLevel = _inRange(
+        rc.getInt(adStartLevelKey),
+        1,
+        300,
+        AdsConfig.interstitialStartLevel,
+      );
+      interstitialEveryNLevels = _inRange(
+        rc.getInt(adEveryNLevelsKey),
+        2,
+        20,
+        AdsConfig.interstitialEveryNLevels,
+      );
+      interstitialMinSeconds = _inRange(
+        rc.getInt(adMinSecondsKey),
+        30,
+        3600,
+        AdsConfig.interstitialMinSeconds,
+      );
     } catch (e, st) {
       ErrorReporter.recordNonFatal(e, st, reason: 'remote_config_failed');
     }
   }
+
+  static int _inRange(int v, int min, int max, int fallback) =>
+      v >= min && v <= max ? v : fallback;
 
   /// Builds an [InterstitialPolicy] from current knobs.
   InterstitialPolicy get interstitialPolicy => InterstitialPolicy(

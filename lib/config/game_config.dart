@@ -28,7 +28,7 @@ class GameConfig {
   /// game play each level's best solution by itself. Off in store builds.
   static const bool promoAutoplay = bool.fromEnvironment('MASALA_AUTOPLAY');
 
-  /// Opens the Dadi's Kitchen art-prototype screen after the splash.
+  /// Opens Dadi's Kitchen straight after the splash.
   /// Development only: off unless built with
   /// --dart-define=MASALA_KITCHEN_PREVIEW=true.
   static const bool kitchenPreview = bool.fromEnvironment(

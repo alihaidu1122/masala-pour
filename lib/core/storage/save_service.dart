@@ -38,6 +38,9 @@ abstract final class _Keys {
   static const String timedLevels = 'setting_timed_levels';
   static const String notifications = 'setting_notifications';
   static const String notificationsAsked = 'notifications_asked';
+  static const String motiFedDay = 'moti_fed_day';
+  static const String motiFedStreak = 'moti_fed_streak';
+  static const String motiAskedDay = 'moti_asked_day';
   static const String fastAnimations = 'setting_fast_animations';
 }
 
@@ -330,6 +333,43 @@ class SaveService {
     await _p.setBool(_Keys.notifications, settings.notifications);
     _changed();
   }
+
+  // ── Moti's daily feeding (cosmetic, no coins) ──────────────────────────────
+
+  static String _day(DateTime d) =>
+      '${d.year}-${d.month.toString().padLeft(2, '0')}-'
+      '${d.day.toString().padLeft(2, '0')}';
+
+  /// Whether Moti has had his treat today.
+  bool motiFedToday([DateTime? now]) =>
+      _p.getString(_Keys.motiFedDay) == _day(now ?? DateTime.now());
+
+  /// Days in a row Moti has been fed (0 when a day was missed).
+  int motiFedStreak([DateTime? now]) {
+    final last = _p.getString(_Keys.motiFedDay);
+    final today = now ?? DateTime.now();
+    final yesterday = _day(today.subtract(const Duration(days: 1)));
+    if (last != _day(today) && last != yesterday) return 0;
+    return _p.getInt(_Keys.motiFedStreak) ?? 0;
+  }
+
+  /// Records today's feeding and returns the new streak.
+  Future<int> feedMoti([DateTime? now]) async {
+    final today = now ?? DateTime.now();
+    if (motiFedToday(today)) return motiFedStreak(today);
+    final streak = motiFedStreak(today) + 1;
+    await _p.setString(_Keys.motiFedDay, _day(today));
+    await _p.setInt(_Keys.motiFedStreak, streak);
+    _changed();
+    return streak;
+  }
+
+  /// Whether Moti already asked today (he asks once a day, never nags).
+  bool motiAskedToday([DateTime? now]) =>
+      _p.getString(_Keys.motiAskedDay) == _day(now ?? DateTime.now());
+
+  Future<void> markMotiAsked([DateTime? now]) =>
+      _p.setString(_Keys.motiAskedDay, _day(now ?? DateTime.now()));
 
   // ── Remove-ads flag ────────────────────────────────────────────────────────
 

@@ -21,6 +21,8 @@ import '../widgets/dialogs.dart';
 import '../widgets/asset_icon.dart';
 import '../widgets/game_ui.dart';
 import '../widgets/daily_reward_dialog.dart';
+import '../kitchen/kitchen_widgets.dart';
+import '../kitchen/moti_feed_dialog.dart';
 import '../widgets/coin_widgets.dart';
 import '../../core/rewards/wallet_provider.dart';
 
@@ -56,101 +58,145 @@ class HomeScreen extends ConsumerWidget {
       },
       child: Scaffold(
         body: GameBackground(
-          child: SafeArea(
-            child: LayoutBuilder(
-              builder: (context, box) {
-                final short = box.maxHeight < 700;
-                final logoH = (box.maxHeight * 0.2).clamp(110.0, 190.0);
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Padding(
-                      padding: EdgeInsets.fromLTRB(22, 8, 22, 0),
-                      child: _HomeTopBar(),
-                    ),
-                    const Spacer(),
-                    EntranceFade(
-                      offsetY: -30,
-                      child: Bobbing(
-                        child: Image.asset(
-                          AssetPaths.appLogo,
-                          height: logoH,
-                          fit: BoxFit.contain,
-                          filterQuality: FilterQuality.high,
-                          errorBuilder: (_, _, _) => OutlinedText(
-                            GameConfig.appName,
-                            fontSize: 44,
-                            color: GameConfig.brandAccent,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              const KitchenBackdrop(),
+              SafeArea(
+                child: LayoutBuilder(
+                  builder: (context, box) {
+                    final short = box.maxHeight < 700;
+                    final logoH = (box.maxHeight * (short ? 0.12 : 0.16)).clamp(
+                      64.0,
+                      170.0,
+                    );
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.fromLTRB(22, 8, 22, 0),
+                          child: _HomeTopBar(),
+                        ),
+                        const Spacer(),
+                        SizedBox(
+                          height: logoH + (short ? 4 : 16),
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            alignment: Alignment.topCenter,
+                            children: [
+                              EntranceFade(
+                                offsetY: -30,
+                                child: Bobbing(
+                                  child: Image.asset(
+                                    AssetPaths.appLogo,
+                                    height: logoH,
+                                    fit: BoxFit.contain,
+                                    filterQuality: FilterQuality.high,
+                                    errorBuilder: (_, _, _) => OutlinedText(
+                                      GameConfig.appName,
+                                      fontSize: 44,
+                                      color: GameConfig.brandAccent,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              // Moti sits under the logo's corner; tap him.
+                              Positioned(
+                                right: 18,
+                                bottom: -6,
+                                child: EntranceFade(
+                                  delay: const Duration(milliseconds: 400),
+                                  child: MotiGreeter(width: logoH * 0.62),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                      ),
-                    ),
-                    const Spacer(),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 22),
-                      child: EntranceFade(
-                        delay: const Duration(milliseconds: 120),
-                        child: _SpiceStall(
-                          level: level,
-                          compact: short,
-                          onTap: () {
-                            feedback();
-                            Navigator.of(context)
-                                .pushNamed(AppRoutes.levelSelect);
-                          },
-                        ),
-                      ),
-                    ),
-                    SizedBox(height: short ? 10 : 14),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 22),
-                      child: EntranceFade(
-                        delay: const Duration(milliseconds: 200),
-                        child: _DailyBanner(
-                          onTap: () {
-                            feedback();
-                            Navigator.of(context).pushNamed(AppRoutes.daily);
-                          },
-                        ),
-                      ),
-                    ),
-                    SizedBox(height: short ? 14 : 20),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 22),
-                      child: EntranceFade(
-                        delay: const Duration(milliseconds: 260),
-                        // An unfinished attempt shows on the Play button.
-                        child: ValueListenableBuilder<int>(
-                          valueListenable: SaveService.savedGameRevision,
-                          builder: (context, _, _) => Pulsing(
-                            child: CandyButton(
-                              label: 'Play',
-                              subtitle: _hasSavedAttempt(level)
-                                  ? 'Continue level $level'
-                                  : 'Level $level',
-                              height: short ? 72 : 84,
-                              fontSize: short ? 30 : 34,
-                              icon: const AssetIcon(AssetPaths.play, size: 42),
-                              onPressed: () {
+                        const Spacer(),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 22),
+                          child: EntranceFade(
+                            delay: const Duration(milliseconds: 120),
+                            child: _SpiceStall(
+                              level: level,
+                              compact: short,
+                              onTap: () {
                                 feedback();
-                                Navigator.of(
-                                  context,
-                                ).pushNamed(AppRoutes.game, arguments: level);
+                                Navigator.of(context)
+                                    .pushNamed(AppRoutes.levelSelect);
                               },
                             ),
                           ),
                         ),
-                      ),
-                    ),
-                    const Spacer(),
-                    EntranceFade(
-                      delay: const Duration(milliseconds: 340),
-                      child: _HomeTabBar(onTap: feedback),
-                    ),
-                  ],
-                );
-              },
-            ),
+                        Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            22,
+                            short ? 6 : 14,
+                            22,
+                            0,
+                          ),
+                          child: EntranceFade(
+                            delay: const Duration(milliseconds: 160),
+                            child: KitchenHomeCard(compact: short),
+                          ),
+                        ),
+                        SizedBox(height: short ? 10 : 14),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 22),
+                          child: EntranceFade(
+                            delay: const Duration(milliseconds: 200),
+                            child: _DailyBanner(
+                              onTap: () {
+                                feedback();
+                                Navigator.of(context)
+                                    .pushNamed(AppRoutes.daily);
+                              },
+                            ),
+                          ),
+                        ),
+                        SizedBox(height: short ? 10 : 20),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 22),
+                          child: EntranceFade(
+                            delay: const Duration(milliseconds: 260),
+                            // An unfinished attempt shows on the Play button.
+                            child: ValueListenableBuilder<int>(
+                              valueListenable: SaveService.savedGameRevision,
+                              builder: (context, _, _) => Pulsing(
+                                child: CandyButton(
+                                  label: 'Play',
+                                  subtitle: _hasSavedAttempt(level)
+                                      ? 'Continue level $level'
+                                      : 'Level $level',
+                                  height: short ? 66 : 84,
+                                  fontSize: short ? 30 : 34,
+                                  icon: const AssetIcon(
+                                    AssetPaths.play,
+                                    size: 42,
+                                  ),
+                                  onPressed: () {
+                                    feedback();
+                                    Navigator.of(context).pushNamed(
+                                      AppRoutes.game,
+                                      arguments: level,
+                                    );
+                                  },
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const Spacer(),
+                        EntranceFade(
+                          delay: const Duration(milliseconds: 340),
+                          child: _HomeTabBar(onTap: feedback),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -648,8 +694,17 @@ class _HomeTopBarState extends ConsumerState<_HomeTopBar> {
       if (GameConfig.promoLevel != null) return; // promo recordings
       if (ref.read(walletProvider).canClaimLogin) {
         _HomeTopBar._autoShown = true;
-        Future<void>.delayed(const Duration(milliseconds: 700), () {
-          if (mounted) showDailyRewardDialog(context);
+        Future<void>.delayed(const Duration(milliseconds: 700), () async {
+          if (!mounted) return;
+          await showDailyRewardDialog(context);
+          // Then Moti asks for his daily treat (once a day).
+          if (mounted) await MotiFeedDialog.maybeAsk(context);
+        });
+      } else if (!SaveService.instance.motiFedToday() &&
+          !SaveService.instance.motiAskedToday()) {
+        _HomeTopBar._autoShown = true;
+        Future<void>.delayed(const Duration(milliseconds: 900), () {
+          if (mounted) MotiFeedDialog.maybeAsk(context);
         });
       } else {
         // After the first few levels, ask once to allow notifications.

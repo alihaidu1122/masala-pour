@@ -23,15 +23,16 @@ class AdsConfig {
   static const String androidTestAppId =
       'ca-app-pub-3940256099942544~3347511713';
 
-  /// Forced between-level (interstitial) ads. Off by design: the only ads in
-  /// the game are optional videos the player chooses for a helper or coins.
-  static const bool interstitialsEnabled = false;
+  /// Between-level (interstitial) ads, shown only after a win. They stay off
+  /// until a real AdMob interstitial unit ID replaces the placeholder below.
+  static bool get interstitialsEnabled =>
+      !releaseInterstitialAdUnitId.contains('XXXX');
 
   /// No interstitial ads before this level (1-based).
   static const int interstitialStartLevel = 10;
 
   /// Show at most one interstitial every N completed levels.
-  static const int interstitialEveryNLevels = 3;
+  static const int interstitialEveryNLevels = 2;
 
   /// Minimum seconds between interstitials.
   static const int interstitialMinSeconds = 90;
