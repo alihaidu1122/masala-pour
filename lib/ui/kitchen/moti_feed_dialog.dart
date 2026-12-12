@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../config/game_config.dart';
+import '../../core/analytics/analytics_service.dart';
 import '../../core/audio/sound_service.dart';
 import '../../core/haptics/haptics_service.dart';
 import '../../core/kitchen/kitchen_controller.dart';
@@ -96,6 +97,7 @@ class _MotiFeedDialogState extends ConsumerState<MotiFeedDialog>
       _phase = _Phase.eating;
     });
     final streak = await SaveService.instance.feedMoti();
+    ref.read(analyticsServiceProvider).motiFed(streak: streak);
     if (_calm) {
       _eat.value = 1;
     } else {

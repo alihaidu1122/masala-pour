@@ -39,6 +39,8 @@ abstract final class _Keys {
   static const String notifications = 'setting_notifications';
   static const String notificationsAsked = 'notifications_asked';
   static const String motiFedDay = 'moti_fed_day';
+  static const String cratesOpened = 'crates_opened';
+  static const String jarChoice = 'jar_choice';
   static const String motiFedStreak = 'moti_fed_streak';
   static const String motiAskedDay = 'moti_asked_day';
   static const String fastAnimations = 'setting_fast_animations';
@@ -459,6 +461,36 @@ class SaveService {
     await _p.setString(_Keys.loginLastClaim, d.toIso8601String());
     _changed();
     await _p.setInt(_Keys.loginDay, day);
+    _changed();
+  }
+
+  /// Campaign levels finished so far.
+  int get levelsCompleted => ((_p.getInt(_Keys.currentLevel) ?? 1) - 1).clamp(
+    0,
+    GameConfig.totalLevels,
+  );
+
+  /// Levels whose milestone crate was opened.
+  Set<int> get cratesOpened => {
+    for (final s in _p.getStringList(_Keys.cratesOpened) ?? const <String>[])
+      ?int.tryParse(s),
+  };
+
+  /// Records that the crate on [level] was opened.
+  Future<void> markCrateOpened(int level) async {
+    final set = cratesOpened..add(level);
+    await _p.setStringList(_Keys.cratesOpened, [
+      for (final c in set.toList()..sort()) '$c',
+    ]);
+    _changed();
+  }
+
+  /// The jar style the player picked (chapter-style index), or -1 to use
+  /// each chapter's own jar.
+  int get jarChoice => _p.getInt(_Keys.jarChoice) ?? -1;
+
+  Future<void> setJarChoice(int index) async {
+    await _p.setInt(_Keys.jarChoice, index);
     _changed();
   }
 

@@ -19,6 +19,7 @@ import '../../core/rating/rating_service.dart';
 import '../../core/settings/settings_controller.dart';
 import '../../core/settings/settings_model.dart';
 import '../../core/storage/progress_provider.dart';
+import '../../core/crates/milestone_crates.dart';
 import '../../core/storage/save_service.dart';
 import '../../game/controller/game_controller.dart';
 import '../../game/controller/saved_game.dart';
@@ -31,6 +32,7 @@ import '../../game/levels/level.dart';
 import '../../game/levels/level_generator_core.dart';
 import '../../game/logic/jar.dart';
 import '../../game/solver/solver.dart';
+import '../crates/crate_dialog.dart';
 import '../kitchen/kitchen_widgets.dart';
 import '../widgets/dialogs.dart';
 import '../widgets/spice_package.dart';
@@ -411,6 +413,18 @@ class _GameScreenState extends ConsumerState<GameScreen> {
       );
       if (leave != false || !mounted) return;
     }
+    if (s.moveCount > 0 && s.phase != GamePhase.won) {
+      ref
+          .read(analyticsServiceProvider)
+          .levelQuit(
+            level: widget.level,
+            moves: s.moveCount,
+            seconds: _startedAt == null
+                ? 0
+                : DateTime.now().difference(_startedAt!).inSeconds,
+            isDaily: widget.isDaily,
+          );
+    }
     _flushSave();
     Navigator.of(context)
         .popUntil((r) => r.settings.name == AppRoutes.home || r.isFirst);
@@ -642,6 +656,13 @@ class _GameScreenState extends ConsumerState<GameScreen> {
         Navigator.of(context).pop();
         if (widget.isDaily) {
           Navigator.of(context).pop();
+          return;
+        }
+        // A milestone crate opens right after its level; no ad after it.
+        if (CrateDialog.pending().isNotEmpty) {
+          await CrateDialog.showPending(context);
+          if (!mounted) return;
+          _goToLevel(widget.level + 1);
           return;
         }
         // At most one reminder per level (save first, then rate), and no
@@ -994,9 +1015,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     _game.theme = widget.isDaily
         ? GameConfig.chapters.first
         : GameConfig.chapterFor(widget.level);
-    _game.jarStyle = widget.isDaily
-        ? JarStyle.classic
-        : JarStyle.forChapter(GameConfig.chapterIndex(widget.level));
+    _game.jarStyle = _jarStyleFor(widget.level, isDaily: widget.isDaily);
 
     ref.listen<GameState>(gameControllerProvider, (prev, next) {
       if (next.board != null) _game.syncBoard(next.board!);
@@ -1141,4 +1160,18 @@ class _GameScreenState extends ConsumerState<GameScreen> {
       ),
     );
   }
+}
+
+/// The jar for a level: the player's chosen jar when they own it, otherwise
+/// the chapter's own jar (the Daily Challenge keeps clear glass).
+JarStyle _jarStyleFor(int level, {required bool isDaily}) {
+  if (isDaily) return JarStyle.classic;
+  final choice = SaveService.instance.jarChoice;
+  final owned = MilestoneCrates.ownedJars(SaveService.instance.cratesOpened);
+  if (choice >= 0 &&
+      choice < JarStyle.chapters.length &&
+      owned.contains(choice)) {
+    return JarStyle.chapters[choice];
+  }
+  return JarStyle.forChapter(GameConfig.chapterIndex(level));
 }

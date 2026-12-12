@@ -10,6 +10,7 @@ import '../../core/audio/sound_service.dart';
 import '../../core/haptics/haptics_service.dart';
 import '../../core/settings/settings_controller.dart';
 import '../../core/storage/progress_provider.dart';
+import '../../core/crates/milestone_crates.dart';
 import '../../core/storage/save_service.dart';
 import '../../game/levels/adaptive_difficulty.dart';
 import '../../game/levels/level.dart';
@@ -458,6 +459,9 @@ class _Stop extends ConsumerWidget {
               ),
             if (timed)
               const Positioned(top: -8, right: -6, child: _ClockMark()),
+            if (MilestoneCrates.isCrateLevel(level) &&
+                !SaveService.instance.cratesOpened.contains(level))
+              const Positioned(top: -10, left: -10, child: _CrateMark()),
             if (unlocked && !isCurrent)
               Positioned(
                 top: size - 6,
@@ -522,6 +526,35 @@ class _HardFlame extends StatelessWidget {
             : Icons.local_fire_department_rounded,
         color: Colors.white,
         size: 15,
+      ),
+    );
+  }
+}
+
+/// A small crate on levels that hold one of Moti's crates.
+class _CrateMark extends StatelessWidget {
+  const _CrateMark();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 28,
+      height: 28,
+      decoration: BoxDecoration(
+        color: const Color(0xFF9A5A2A),
+        borderRadius: BorderRadius.circular(7),
+        border: Border.all(color: const Color(0xFFFFD54A), width: 2),
+        boxShadow: const [BoxShadow(blurRadius: 4, color: Color(0x88000000))],
+      ),
+      alignment: Alignment.center,
+      child: const Text(
+        '?',
+        style: TextStyle(
+          color: Color(0xFFFFE9A8),
+          fontSize: 16,
+          fontWeight: FontWeight.w900,
+          height: 1,
+        ),
       ),
     );
   }

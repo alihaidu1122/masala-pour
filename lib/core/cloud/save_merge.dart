@@ -18,6 +18,7 @@ abstract final class SaveMerge {
     'daily_completed_dates',
     'daily_coins_dates',
     'chests_claimed',
+    'crates_opened',
   };
 
   /// Stats where the larger value wins.

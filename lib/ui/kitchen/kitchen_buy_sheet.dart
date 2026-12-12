@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/analytics/analytics_service.dart';
+
 import '../../app.dart';
 import '../../config/game_config.dart';
 import '../../core/kitchen/kitchen_controller.dart';
@@ -40,6 +42,15 @@ class _KitchenBuySheetState extends ConsumerState<KitchenBuySheet> {
         .buy(widget.ingredientId);
     if (!mounted) return;
     setState(() => _busy = false);
+    if (result == KitchenBuyResult.bought) {
+      final view = ref.read(kitchenProvider);
+      ref
+          .read(analyticsServiceProvider)
+          .kitchenBuy(
+            ingredient: widget.ingredientId,
+            price: view.catalog.priceOf(widget.ingredientId) ?? 0,
+          );
+    }
     switch (result) {
       case KitchenBuyResult.bought:
       case KitchenBuyResult.alreadyOwned:

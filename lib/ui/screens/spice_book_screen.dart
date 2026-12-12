@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app.dart';
+
 import '../../config/game_config.dart';
 import '../../core/storage/progress_provider.dart';
 import '../../game/levels/spice_book.dart';
@@ -26,6 +28,22 @@ class SpiceBookScreen extends ConsumerWidget {
           backgroundColor: Colors.transparent,
           centerTitle: true,
           title: const OutlinedText('Spice Book', fontSize: 26),
+          actions: [
+            TextButton.icon(
+              onPressed: () => Navigator.of(context).pushNamed(AppRoutes.jars),
+              icon: const Icon(
+                Icons.local_drink_rounded,
+                color: Color(0xFFFFD54A),
+              ),
+              label: const Text(
+                'My Jars',
+                style: TextStyle(
+                  color: Color(0xFFFFD54A),
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ),
+          ],
         ),
         body: SafeArea(
           top: false,

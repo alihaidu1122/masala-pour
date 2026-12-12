@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/analytics/analytics_service.dart';
+
 import '../../app.dart';
 import '../../config/game_config.dart';
 import '../../core/kitchen/kitchen_catalog.dart';
@@ -43,7 +45,12 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen> {
     super.initState();
     // A cooked recipe whose celebration was never seen (app closed during
     // it) replays once when the kitchen opens.
-    WidgetsBinding.instance.addPostFrameCallback((_) => _replayMissed());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref
+          .read(analyticsServiceProvider)
+          .kitchenOpen(cooked: ref.read(kitchenProvider).state.cooked.length);
+      _replayMissed();
+    });
   }
 
   Future<void> _replayMissed() async {
@@ -64,6 +71,7 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen> {
     final result = await ref.read(kitchenProvider.notifier).cook(recipe.id);
     if (!mounted) return;
     if (result == KitchenCookResult.cooked) {
+      ref.read(analyticsServiceProvider).kitchenCook(recipe.id);
       await KitchenCookDialog.show(context, ref, recipe);
     } else if (result == KitchenCookResult.saveFailed) {
       _toast("Couldn't save. Please try again.");

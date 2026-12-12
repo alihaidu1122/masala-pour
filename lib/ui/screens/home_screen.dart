@@ -11,6 +11,7 @@ import '../../core/notifications/notification_service.dart';
 import '../../core/audio/sound_service.dart';
 import '../../core/haptics/haptics_service.dart';
 import '../../core/storage/progress_provider.dart';
+import '../../core/crates/milestone_crates.dart';
 import '../../core/storage/save_service.dart';
 import '../../core/rewards/reward_rules.dart';
 import '../../game/controller/saved_game.dart';
@@ -21,6 +22,7 @@ import '../widgets/dialogs.dart';
 import '../widgets/asset_icon.dart';
 import '../widgets/game_ui.dart';
 import '../widgets/daily_reward_dialog.dart';
+import '../crates/crate_dialog.dart';
 import '../kitchen/kitchen_widgets.dart';
 import '../kitchen/moti_feed_dialog.dart';
 import '../widgets/coin_widgets.dart';
@@ -376,7 +378,8 @@ class _SpiceStall extends StatelessWidget {
                   ],
                 ),
               ),
-              if (next != null && !compact)
+              if (!compact) const _CrateLine(),
+              if (next != null && !compact && !_CrateLine.visible)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: Text(
@@ -389,6 +392,81 @@ class _SpiceStall extends StatelessWidget {
                     ),
                   ),
                 ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "Moti's crate at level N": the next fixed reward, or a waiting crate.
+/// Tapping opens the jar collection.
+class _CrateLine extends StatefulWidget {
+  const _CrateLine();
+
+  /// Whether there is a crate to show (it then replaces the spice line).
+  static bool get visible =>
+      CrateDialog.pending().isNotEmpty ||
+      MilestoneCrates.next(SaveService.instance.levelsCompleted) != null;
+
+  @override
+  State<_CrateLine> createState() => _CrateLineState();
+}
+
+class _CrateLineState extends State<_CrateLine> {
+  @override
+  Widget build(BuildContext context) {
+    final save = SaveService.instance;
+    final waiting = CrateDialog.pending().length;
+    final next = MilestoneCrates.next(save.levelsCompleted);
+    if (waiting == 0 && next == null) return const SizedBox.shrink();
+    final text = waiting > 0
+        ? (waiting == 1
+              ? 'A crate is waiting! Tap to open'
+              : '$waiting crates are waiting!')
+        : "Moti's mystery crate at level $next";
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
+      child: Pressable(
+        onTap: () async {
+          if (waiting > 0) {
+            await CrateDialog.showPending(context);
+          } else {
+            await Navigator.of(context).pushNamed(AppRoutes.jars);
+          }
+          if (mounted) setState(() {});
+        },
+        child: Container(
+          height: 22,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            color: waiting > 0
+                ? const Color(0xFFFF9A2E)
+                : const Color(0x33FFC83D),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0x88FFC83D)),
+          ),
+          child: Row(
+            children: [
+              const Text('🎁', style: TextStyle(fontSize: 12, height: 1)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  text,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w900,
+                    height: 1,
+                  ),
+                ),
+              ),
+              const Icon(
+                Icons.chevron_right_rounded,
+                color: Colors.white70,
+                size: 16,
+              ),
             ],
           ),
         ),
@@ -697,14 +775,18 @@ class _HomeTopBarState extends ConsumerState<_HomeTopBar> {
         Future<void>.delayed(const Duration(milliseconds: 700), () async {
           if (!mounted) return;
           await showDailyRewardDialog(context);
+          if (mounted) await CrateDialog.showPending(context);
           // Then Moti asks for his daily treat (once a day).
           if (mounted) await MotiFeedDialog.maybeAsk(context);
         });
-      } else if (!SaveService.instance.motiFedToday() &&
-          !SaveService.instance.motiAskedToday()) {
+      } else if (CrateDialog.pending().isNotEmpty ||
+          (!SaveService.instance.motiFedToday() &&
+              !SaveService.instance.motiAskedToday())) {
         _HomeTopBar._autoShown = true;
-        Future<void>.delayed(const Duration(milliseconds: 900), () {
-          if (mounted) MotiFeedDialog.maybeAsk(context);
+        Future<void>.delayed(const Duration(milliseconds: 900), () async {
+          if (!mounted) return;
+          await CrateDialog.showPending(context);
+          if (mounted) await MotiFeedDialog.maybeAsk(context);
         });
       } else {
         // After the first few levels, ask once to allow notifications.

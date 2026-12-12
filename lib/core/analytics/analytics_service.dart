@@ -163,6 +163,40 @@ class AnalyticsService {
 
   void notificationOpen(String kind) =>
       _log('notification_open', {'kind': kind});
+
+  /// The player left a level part-way (drop-off point).
+  void levelQuit({
+    required int level,
+    required int moves,
+    required int seconds,
+    bool isDaily = false,
+  }) => _log('level_quit', {
+    'level': level,
+    'moves': moves,
+    'seconds': seconds,
+    'is_daily': isDaily ? 1 : 0,
+  });
+
+  /// Dadi's Kitchen funnel.
+  void kitchenOpen({required int cooked}) =>
+      _log('kitchen_open', {'cooked': cooked});
+
+  void kitchenBuy({required String ingredient, required int price}) {
+    _log('kitchen_buy', {'ingredient': ingredient, 'price': price});
+    coinsSpent(amount: price, sink: 'kitchen_$ingredient');
+  }
+
+  void kitchenCook(String recipe) => _log('kitchen_cook', {'recipe': recipe});
+
+  /// Moti's daily treat.
+  void motiFed({required int streak}) => _log('moti_fed', {'streak': streak});
+
+  /// A milestone crate was opened.
+  void crateOpened({required int level, required String reward}) =>
+      _log('crate_open', {'level': level, 'reward': reward});
+
+  /// The player picked a jar style from the collection.
+  void jarChosen(String style) => _log('jar_chosen', {'style': style});
 }
 
 final analyticsServiceProvider = Provider<AnalyticsService>(
