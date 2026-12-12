@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'app.dart';
+import 'ui/screens/splash_screen.dart';
 import 'core/ads/ad_service.dart';
 import 'core/ads/consent_service.dart';
 import 'core/audio/sound_service.dart';
@@ -73,8 +74,10 @@ Future<void> _start() async {
   // Restore this phone's cloud backup before the UI reads the save. Capped so
   // a slow or missing network never blocks the launch for long; uploads only
   // start once the backup has been checked.
-  await CloudSaveService.instance.startAndRestore().timeout(
-    const Duration(seconds: 4),
+  // Runs behind the logo screen, which waits for it (at most 3 seconds); a
+  // backup that lands later still refreshes coins, level and kitchen.
+  SplashScreen.waitFor = CloudSaveService.instance.startAndRestore().timeout(
+    const Duration(seconds: 3),
     onTimeout: () => false,
   );
 

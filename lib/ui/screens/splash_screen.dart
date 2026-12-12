@@ -7,6 +7,10 @@ import '../widgets/game_ui.dart';
 
 /// Brief branded splash that routes to [AppRoutes.home].
 class SplashScreen extends StatefulWidget {
+  /// Work the logo screen waits for before opening home (the cloud backup
+  /// check), on top of its own short animation.
+  static Future<Object?>? waitFor;
+
   /// Creates the splash screen.
   const SplashScreen({super.key});
 
@@ -24,7 +28,10 @@ class _SplashScreenState extends State<SplashScreen>
   @override
   void initState() {
     super.initState();
-    Future<void>.delayed(GameConfig.splashDuration, () {
+    Future.wait<Object?>([
+      Future<void>.delayed(GameConfig.splashDuration),
+      ?SplashScreen.waitFor,
+    ]).then((_) {
       if (!mounted) return;
       Navigator.of(context).pushReplacementNamed(AppRoutes.home);
       final promo = GameConfig.promoLevel; // promo recordings only

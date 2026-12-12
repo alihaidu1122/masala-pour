@@ -46,8 +46,8 @@ class RemoteConfigService {
   /// Kitchen recipes, prices and on/off switch.
   KitchenCatalog kitchen;
 
-  /// Fetches and applies Remote Config. Never throws and gives up after a
-  /// few seconds, so a slow network can't block the launch.
+  /// Applies the last fetched Remote Config and starts a background fetch
+  /// for next time. Never throws and never waits on the network.
   Future<void> fetch() async {
     if (Firebase.apps.isEmpty) return;
     try {
@@ -66,11 +66,18 @@ class RemoteConfigService {
         adEveryNLevelsKey: AdsConfig.interstitialEveryNLevels,
         adMinSecondsKey: AdsConfig.interstitialMinSeconds,
       });
-      try {
-        await rc.fetchAndActivate().timeout(const Duration(seconds: 5));
-      } on TimeoutException {
-        // Keep the last activated values.
-      }
+      // Use the values fetched last time straight away, and fetch fresh
+      // ones in the background for the next launch, so a slow network never
+      // delays the first screen.
+      await rc.activate().timeout(
+        const Duration(seconds: 1),
+        onTimeout: () => false,
+      );
+      unawaited(
+        rc.fetch().catchError((Object e, StackTrace st) {
+          ErrorReporter.recordNonFatal(e, st, reason: 'remote_config_fetch');
+        }),
+      );
       kitchen = KitchenCatalog.fromRemote(
         enabled: rc.getBool(kitchenEnabledKey),
         pricesJson: rc.getString(kitchenPricesKey),

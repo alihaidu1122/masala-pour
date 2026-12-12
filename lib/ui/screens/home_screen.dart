@@ -769,6 +769,9 @@ class _HomeTopBarState extends ConsumerState<_HomeTopBar> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _HomeTopBar._autoShown || isUnderTest) return;
+      // Brand-new players go straight to level 1: no popups before their
+      // first win.
+      if (SaveService.instance.levelsCompleted == 0) return;
       if (GameConfig.promoLevel != null) return; // promo recordings
       if (ref.read(walletProvider).canClaimLogin) {
         _HomeTopBar._autoShown = true;
